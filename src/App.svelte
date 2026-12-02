@@ -20,10 +20,29 @@
   import { DEMO_ROOT } from './lib/api/mock'
   import { APP_VERSION, BRAND_NAME, BRAND_NAME_ZH, BRAND_SLOGAN_EN, BRAND_SLOGAN_ZH, WELCOME_DOC } from './lib/brand'
   import { runEditorAction, type EditorAction } from './lib/editor/actions'
+import { convertLinksToUrls, convertUrlsToLinks } from './lib/editor/url-link'
+import {
+  collapseBlankLines,
+  copyLine,
+  deleteLine,
+  deleteSelection,
+  insertLineAbove,
+  insertLineBelow,
+  moveLineDown,
+  moveLineUp,
+  reverseLines,
+  swapCase,
+  toLowerCase,
+  toTitleCase,
+  toUpperCase,
+  trimTrailingWhitespace
+} from './lib/editor/text-ops'
   import { closeFind, findState, openFind } from './lib/editor/find.svelte'
   import { FRONTMATTER_EVENT } from './lib/editor/frontmatter-view'
   import { isEnglish, t } from './lib/i18n'
   import { basename, dirname, isTextFile } from './lib/paths'
+  import { hasFrontmatter } from './lib/markdown/frontmatter'
+  import { transformActiveBody, transformActiveText } from './lib/editor/text-ops-engine.svelte'
   import {
     comboMatches,
     displayCombo,
@@ -160,6 +179,93 @@
           shortcut: displayCombo(shortcuts.replace),
           disabled: !tabs.active,
           run: () => openFind(true)
+        },
+        {
+          label: t('menu.convertUrls'),
+          disabled: !tabs.active,
+          run: () => bodyFullOp(convertUrlsToLinks)
+        },
+        {
+          label: t('menu.convertLinks'),
+          disabled: !tabs.active,
+          run: () => bodyFullOp(convertLinksToUrls)
+        },
+        {
+          label: t('menu.insertYaml'),
+          disabled: !tabs.active,
+          run: insertYaml
+        },
+        {
+          label: t('menu.insertDateTime'),
+          disabled: !tabs.active,
+          run: insertDateTime
+        },
+        { separator: true },
+        {
+          label: t('menu.deleteLine'),
+          disabled: !tabs.active,
+          run: () => lineOp((b, p) => deleteLine(b, p), activeSelection()?.from ?? 0)
+        },
+        {
+          label: t('menu.moveLineUp'),
+          disabled: !tabs.active,
+          run: () => lineOp((b, p) => moveLineUp(b, p), activeSelection()?.from ?? 0)
+        },
+        {
+          label: t('menu.moveLineDown'),
+          disabled: !tabs.active,
+          run: () => lineOp((b, p) => moveLineDown(b, p), activeSelection()?.from ?? 0)
+        },
+        {
+          label: t('menu.copyLine'),
+          disabled: !tabs.active,
+          run: () => lineOp((b, p) => copyLine(b, p), activeSelection()?.from ?? 0)
+        },
+        {
+          label: t('menu.insertLineAbove'),
+          disabled: !tabs.active,
+          run: () => lineOp((b, p) => insertLineAbove(b, p), activeSelection()?.from ?? 0)
+        },
+        {
+          label: t('menu.insertLineBelow'),
+          disabled: !tabs.active,
+          run: () => lineOp((b, p) => insertLineBelow(b, p), activeSelection()?.from ?? 0)
+        },
+        { separator: true },
+        {
+          label: t('menu.uppercase'),
+          disabled: !tabs.active,
+          run: () => bodyFullOp((b) => toUpperCase(b, null))
+        },
+        {
+          label: t('menu.lowercase'),
+          disabled: !tabs.active,
+          run: () => bodyFullOp((b) => toLowerCase(b, null))
+        },
+        {
+          label: t('menu.titlecase'),
+          disabled: !tabs.active,
+          run: () => bodyFullOp((b) => toTitleCase(b, null))
+        },
+        {
+          label: t('menu.swapcase'),
+          disabled: !tabs.active,
+          run: () => bodyFullOp((b) => swapCase(b, null))
+        },
+        {
+          label: t('menu.trimTrailing'),
+          disabled: !tabs.active,
+          run: () => bodyFullOp(trimTrailingWhitespace)
+        },
+        {
+          label: t('menu.collapseBlank'),
+          disabled: !tabs.active,
+          run: () => bodyFullOp(collapseBlankLines)
+        },
+        {
+          label: t('menu.reverseLines'),
+          disabled: !tabs.active,
+          run: () => bodyFullOp(reverseLines)
         }
       ]
     },
@@ -503,7 +609,29 @@
       if (markdownTabActive) viewMode = 'source'
     }
 
+    // Format-group shortcuts are matched in the *capture* phase, ahead of the
+    // editor's own key handlers. ProseMirror and CodeMirror call preventDefault
+    // on the keys they own, so a bubble-phase handler never sees Ctrl+Enter
+    // (task-status) while the caret is in the editor. Claiming format combos in
+    // capture lets them work regardless of which editor surface is focused.
+    // App / view shortcuts stay on the bubble handler below, so text fields
+    // and the find bar keep their own editing keys.
+    const onKeydownCapture = (event: KeyboardEvent) => {
+      if (!openMenu && !(event.ctrlKey || event.metaKey)) return
+      const resolved = resolveShortcuts(settings.value.shortcuts)
+      const match = SHORTCUT_DEFS.find((def) => def.group === 'format' && comboMatches(event, resolved[def.id]))
+      if (!match) return
+      const target = event.target as HTMLElement | null
+      // Inside a plain text input, don't hijack the field's own editing keys.
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return
+      if (runShortcut(match.id)) {
+        event.preventDefault()
+        event.stopPropagation()
+      }
+    }
+
     window.addEventListener('keydown', onKeydown)
+    window.addEventListener('keydown', onKeydownCapture, true)
     window.addEventListener('focusin', onFocusIn)
     window.addEventListener(FRONTMATTER_EVENT, onEditFrontmatter)
     return () => {
@@ -513,6 +641,7 @@
       unlistenFiles?.()
       unlistenOpenFile?.()
       window.removeEventListener('keydown', onKeydown)
+      window.removeEventListener('keydown', onKeydownCapture, true)
       window.removeEventListener('focusin', onFocusIn)
       window.removeEventListener(FRONTMATTER_EVENT, onEditFrontmatter)
     }
@@ -697,6 +826,119 @@
     )
   }
 
+
+  /**
+   * The current selection range in the active document ({ from, to }). Reads the
+   * DOM selection when a ProseMirror / CodeMirror surface has focus; returns null
+   * when nothing is selected (callers then operate on the whole document or the caret).
+   */
+  function activeSelection(): { from: number; to: number } | null {
+    const sel = document.getSelection()
+    if (!sel || sel.rangeCount === 0 || sel.isCollapsed) return null
+    const range = sel.getRangeAt(0)
+    const root =
+      range.startContainer.nodeType === Node.TEXT_NODE
+        ? range.startContainer.parentElement ?? range.startContainer
+        : range.startContainer
+    if (!(root instanceof HTMLElement) || !root.classList.contains('editor-host')) return null
+    const rootEl = root
+    const countTo = (node: Node, offset: number): number => {
+      const walker = document.createTreeWalker(rootEl, NodeFilter.SHOW_TEXT)
+      let total = 0
+      let current: Node | null = walker.nextNode()
+      while (current) {
+        if (current === node) {
+          total += offset
+          break
+        }
+        total += current.textContent?.length ?? 0
+        current = walker.nextNode()
+      }
+      return total
+    }
+    const from = countTo(range.startContainer, range.startOffset)
+    const to = countTo(range.endContainer, range.endOffset)
+    const lo = Math.min(from, to)
+    const hi = Math.max(from, to)
+    return { from: lo, to: hi }
+  }
+
+  /**
+   * Character offset of the caret in the active document. Reads the DOM selection
+   * when a ProseMirror / CodeMirror surface has focus; falls back to the whole
+   * document start so the op still does something reasonable.
+   */
+  /**
+   * Caret offset in the document text when the DOM selection is inside the rich
+   * editor's ProseMirror and no YAML front matter card is present (the card would
+   * desync DOM text offsets from markdown offsets). Otherwise -1, meaning the
+   * caller should append at the end instead of guessing a wrong offset.
+   */
+  function activeEditOffset(): number {
+    const sel = document.getSelection()
+    if (sel && sel.rangeCount > 0 && !sel.isCollapsed) {
+      // A non-collapsed selection is a text range, not a caret; inserts target its start.
+    }
+    if (!sel || sel.rangeCount === 0) return -1
+    const range = sel.getRangeAt(0)
+    const start = range.startContainer
+    // Only trust the DOM caret when it is inside the rich editor's content AND
+    // the document has no YAML card (which would shift the offset).
+    const inProse = !!(start as Element).closest?.('.ProseMirror')
+    const hasYaml = !!document.querySelector('.mk-frontmatter')
+    if (!inProse || hasYaml) return -1
+    const host = (start as Element).closest?.('.editor-host')
+    if (!(host instanceof HTMLElement)) return -1
+    const walker = document.createTreeWalker(host, NodeFilter.SHOW_TEXT)
+    let count = 0
+    let node: Node | null = walker.nextNode()
+    while (node) {
+      if (node === start) {
+        count += range.startOffset
+        break
+      }
+      count += node.textContent?.length ?? 0
+      node = walker.nextNode()
+    }
+    return count
+  }
+
+
+
+
+  /**
+   * Runs a line op on the editor body (pos = line offset within the body),
+   * leaving the YAML front matter untouched.
+   */
+  function lineOp(fn: (body: string, pos: number) => string, pos: number): void {
+    transformActiveBody((body, yaml) => ({ yaml, body: fn(body, pos) }))
+  }
+
+  /** Whole-body op (case / whitespace / URL convert) that preserves the YAML card. */
+  function bodyFullOp(fn: (body: string) => string): void {
+    transformActiveBody((body, yaml) => ({ yaml, body: fn(body) }))
+  }
+
+  /** Inserts the current local date/time (YYYY-MM-DD HH:mm:ss) at the caret. */
+  function insertDateTime(): void {
+    const now = new Date()
+    const p2 = (n: number) => String(n).padStart(2, '0')
+    const stamp = `${now.getFullYear()}-${p2(now.getMonth() + 1)}-${p2(now.getDate())} ${p2(now.getHours())}:${p2(now.getMinutes())}:${p2(now.getSeconds())}`
+    const offset = activeEditOffset()
+    transformActiveText((text) => {
+      if (offset < 0) return text + (text.endsWith('\n') || text === '' ? '' : '\n') + stamp + '\n'
+      return text.slice(0, offset) + stamp + text.slice(offset)
+    })
+  }
+
+  /** Inserts an empty YAML front matter block at the top when the tab has none. */
+  function insertYaml(): void {
+    if (tabs.active?.kind !== 'markdown') return
+    transformActiveBody((body, yaml) => {
+      if (hasFrontmatter(yaml)) return { yaml, body }
+      return { yaml: '---\ntitle:\ndate:\ntags:\n---\n\n', body }
+    })
+  }
   function closeActiveTab(): void {
     const tab = tabs.active
     if (tab) tabs.close(tab.id)

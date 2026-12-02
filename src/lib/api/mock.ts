@@ -91,8 +91,8 @@ const SHORTCUTS = `# 快捷键
 | ------ | ---- |
 | Ctrl + B | 加粗 |
 | Ctrl + I | 斜体 |
-| Ctrl + Alt + U | 删除线 |
-| Ctrl + Alt + E | 行内代码 |
+| Ctrl + U | 删除线 |
+| Ctrl + E | 行内代码 |
 | Ctrl + S | 保存 |
 | Ctrl + N | 新建笔记 |
 | Ctrl + Alt + F | 在当前文档中查找 |
@@ -102,15 +102,15 @@ const SHORTCUTS = `# 快捷键
 | Ctrl + \\ | 分栏 |
 | Ctrl + Alt + L | 切换侧边栏 |
 | Ctrl + Alt + O | 切换大纲 |
-| Ctrl + Alt + 1…6 | 标题 1–6 级 |
-| Ctrl + Alt + 0 | 正文 |
-| Ctrl + Alt + Q | 引用 |
-| Ctrl + Alt + 8 / 7 | 无序 / 有序列表 |
-| Ctrl + Alt + K | 代码块 |
-| Ctrl + Alt + T | 表格 |
+| Ctrl + 1…6 | 标题 1–6 级 |
+| Ctrl + 0 | 正文 |
+| Ctrl + Q | 引用 |
+| Ctrl + L / O | 无序 / 有序列表 |
+| Ctrl + K | 代码块 |
+| Ctrl + T | 表格 |
 | Ctrl + Enter | 切换任务状态（待办 → 进行中 → 完成） |
 
-> 格式类快捷键统一用 Ctrl + Alt：裸 Ctrl + K/L/U/Q 等会被 WebView2 的浏览器加速键截走。查找也同理（Ctrl + F 是浏览器的页内查找），因此改用 Ctrl + Alt + F。可在「选项 → 快捷键」里改回任意组合。
+> 格式类快捷键用常规 Ctrl + 键位（Word / Typora 习惯）。若桌面端 WebView2 把裸 Ctrl + K/L/U/Q 等当浏览器加速键吞掉，可在「选项 → 快捷键」里改回 Ctrl + Alt + … 组合。查找用 Ctrl + Alt + F（Ctrl + F 是浏览器页内查找，应用层收不到）。
 `
 
 const EXPORT_GUIDE = `# 导出指南

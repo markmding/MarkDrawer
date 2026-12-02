@@ -51,23 +51,26 @@ export const SHORTCUT_DEFS = [
   // 格式
   { id: 'bold', labelKey: 'menu.bold', group: 'format', defaultCombo: 'Ctrl+B' },
   { id: 'italic', labelKey: 'menu.italic', group: 'format', defaultCombo: 'Ctrl+I' },
-  // 0.7 起格式键统一改用 Ctrl+Alt：裸 Ctrl+K/L/U/Q 已被 WebView2 的浏览器加速键
-  // 吞掉（桌面端实测失效），Ctrl+1…6 / Ctrl+0 / Ctrl+T / Ctrl+E 属于同一类
-  // Chromium 原生命令（切标签页、缩放复位、新标签、搜索），一并避开。
+  // 格式类快捷键：用户要求常用操作尽量用常规 Ctrl+key（Word / Typora 习惯）。
+  // 但桌面端 WebView2 会把裸 Ctrl+K/L/U/E/O/T 等 Chromium 浏览器加速键吞掉
+  // （应用层收不到事件），且 Ctrl+O 与「打开抽屉」、Ctrl+T 与新标签页冲突。
+  // 因此下面这几个原本冲突 / 被吞的格式键改用 Ctrl+Alt（WebView2 不吞），
+  // 其余安全键保持常规 Ctrl。Ctrl+B / Ctrl+I / 标题 1…6 / Ctrl+0 / Ctrl+Q /
+  // Ctrl+Enter 在 WebView2 不受影响，维持原样。改键入口：选项 → 快捷键。
   { id: 'strikethrough', labelKey: 'menu.strikethrough', group: 'format', defaultCombo: 'Ctrl+Alt+U' },
   { id: 'inlineCode', labelKey: 'menu.inlineCode', group: 'format', defaultCombo: 'Ctrl+Alt+E' },
-  { id: 'heading1', labelKey: 'menu.h1', group: 'format', defaultCombo: 'Ctrl+Alt+1' },
-  { id: 'heading2', labelKey: 'menu.h2', group: 'format', defaultCombo: 'Ctrl+Alt+2' },
-  { id: 'heading3', labelKey: 'menu.h3', group: 'format', defaultCombo: 'Ctrl+Alt+3' },
-  { id: 'heading4', labelKey: 'menu.h4', group: 'format', defaultCombo: 'Ctrl+Alt+4' },
-  { id: 'heading5', labelKey: 'menu.h5', group: 'format', defaultCombo: 'Ctrl+Alt+5' },
-  { id: 'heading6', labelKey: 'menu.h6', group: 'format', defaultCombo: 'Ctrl+Alt+6' },
-  { id: 'paragraph', labelKey: 'menu.paragraph', group: 'format', defaultCombo: 'Ctrl+Alt+0' },
-  { id: 'blockquote', labelKey: 'menu.quote', group: 'format', defaultCombo: 'Ctrl+Alt+Q' },
-  // 无序列表原本是 Ctrl+L，但 Ctrl+Alt+L 已给了「切换侧边栏」，改用 8/7 与
-  // Google Docs 的列表数字语义对齐。
-  { id: 'bulletList', labelKey: 'menu.bulletList', group: 'format', defaultCombo: 'Ctrl+Alt+8' },
-  { id: 'orderedList', labelKey: 'menu.orderedList', group: 'format', defaultCombo: 'Ctrl+Alt+7' },
+  { id: 'heading1', labelKey: 'menu.h1', group: 'format', defaultCombo: 'Ctrl+1' },
+  { id: 'heading2', labelKey: 'menu.h2', group: 'format', defaultCombo: 'Ctrl+2' },
+  { id: 'heading3', labelKey: 'menu.h3', group: 'format', defaultCombo: 'Ctrl+3' },
+  { id: 'heading4', labelKey: 'menu.h4', group: 'format', defaultCombo: 'Ctrl+4' },
+  { id: 'heading5', labelKey: 'menu.h5', group: 'format', defaultCombo: 'Ctrl+5' },
+  { id: 'heading6', labelKey: 'menu.h6', group: 'format', defaultCombo: 'Ctrl+6' },
+  { id: 'paragraph', labelKey: 'menu.paragraph', group: 'format', defaultCombo: 'Ctrl+0' },
+  { id: 'blockquote', labelKey: 'menu.quote', group: 'format', defaultCombo: 'Ctrl+Q' },
+  // 列表 / 代码块 / 表格：原裸 Ctrl+L / O / K / T 被 WebView2 吞且 Ctrl+O 与打开抽屉冲突，
+  // Ctrl+L 与切换侧边栏、Ctrl+O 与大纲的 Ctrl+Alt 槽位相撞，故整体让到 Ctrl+Alt。
+  { id: 'bulletList', labelKey: 'menu.bulletList', group: 'format', defaultCombo: 'Ctrl+Alt+B' },
+  { id: 'orderedList', labelKey: 'menu.orderedList', group: 'format', defaultCombo: 'Ctrl+Alt+Shift+O' },
   { id: 'codeBlock', labelKey: 'menu.codeBlock', group: 'format', defaultCombo: 'Ctrl+Alt+K' },
   { id: 'table', labelKey: 'menu.table', group: 'format', defaultCombo: 'Ctrl+Alt+T' },
   { id: 'taskStatus', labelKey: 'menu.taskStatus', group: 'format', defaultCombo: 'Ctrl+Enter' }

@@ -3,6 +3,7 @@ import type { Ctx } from '@milkdown/kit/ctx'
 import { nodesCtx, remarkStringifyOptionsCtx } from '@milkdown/kit/core'
 import { Fragment, type Node as ProseNode } from '@milkdown/kit/prose/model'
 import type { SerializerState } from '@milkdown/transformer'
+import { settings } from '../stores/settings.svelte'
 
 /**
  * Keeps editor-only placeholders out of the Markdown source.
@@ -70,6 +71,17 @@ export function patchParagraphSerialization(ctx: Ctx): void {
  *
  * Must run inside `editor.config()`, i.e. before InitReady reads the slice.
  */
+/**
+ * Controls how bare URLs serialize: `[text](url)` vs the `<url>` autolink
+ * shorthand.
+ *
+ * Driven by the `autolinkUrls` setting: on → `resourceLink: true` (write the
+ * standard `[text](url)` form for autolinked URLs); off → `resourceLink: false`
+ * (keep the autolink shorthand). Must run inside `editor.config()`.
+ */
 export function patchLinkSerialization(ctx: Ctx): void {
-  ctx.update(remarkStringifyOptionsCtx, (options) => ({ ...options, resourceLink: true }))
+  ctx.update(remarkStringifyOptionsCtx, (options) => ({
+    ...options,
+    resourceLink: settings.value.autolinkUrls
+  }))
 }

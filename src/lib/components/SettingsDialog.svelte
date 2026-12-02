@@ -211,6 +211,20 @@
         </div>
         <div class="switch-row">
           <div class="switch-label">
+            <strong>{t('settings.autolink')}</strong>
+            <span>{t('settings.autolinkHint')}</span>
+          </div>
+          <button
+            class="switch"
+            class:on={s.autolinkUrls}
+            role="switch"
+            aria-checked={s.autolinkUrls}
+            aria-label={t('settings.autolink')}
+            onclick={() => update('autolinkUrls', !s.autolinkUrls)}
+          ></button>
+        </div>
+        <div class="switch-row">
+          <div class="switch-label">
             <strong>{t('settings.chunked')}</strong>
             <span>{t('settings.chunkedHint')}</span>
           </div>

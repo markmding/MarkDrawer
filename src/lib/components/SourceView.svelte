@@ -10,6 +10,7 @@
   import { codeHighlighting, sourceEditorTheme } from '../editor/code-theme'
   import { CodeFindEngine, findHighlightExtension } from '../editor/find-codemirror'
   import { registerFindEngine, unregisterFindEngine } from '../editor/find.svelte'
+  import { createCodeTextOpsEngine, registerTextOpsEngine, unregisterTextOpsEngine } from '../editor/text-ops-engine.svelte'
   import { extractHeadings, GOTO_HEADING_EVENT } from '../markdown/headings'
 
   let {
@@ -78,6 +79,20 @@
     // read-only copy of the same text.
     const finder = readonly ? null : new CodeFindEngine(instance)
     if (finder) registerFindEngine(finder)
+    // Text-ops surface for this buffer. Read-only mirrors do not register,
+    // so the editable surface (preview rich editor in split, the source editor
+    // in source mode, or the plain-text tab) owns the single text-ops slot.
+    const textOps = !readonly
+      ? createCodeTextOpsEngine(
+          'code',
+          () => instance.state.doc.toString(),
+          (text) => {
+            instance.dispatch({ changes: { from: 0, to: instance.state.doc.length, insert: text } })
+          },
+          true
+        )
+      : null
+    if (textOps) registerTextOpsEngine(textOps)
 
     // Outline clicks: jump to the same heading in the source text. The line
     // numbers are recomputed from the current document, so they stay correct
@@ -120,6 +135,7 @@
       // Hand the bar back before the view goes away, so `unregister` can still
       // clear its decorations.
       if (finder) unregisterFindEngine(finder)
+      if (textOps) unregisterTextOpsEngine(textOps)
       instance.destroy()
       finder?.destroy()
       if (view === instance) view = null

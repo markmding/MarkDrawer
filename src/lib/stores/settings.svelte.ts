@@ -41,6 +41,8 @@ export interface SettingsState {
   spellcheck: boolean
   /** Render Mermaid diagrams in export preview / exported HTML */
   renderMermaid: boolean
+  /** Auto-convert bare http(s) URLs in the body into Markdown links on save */
+  autolinkUrls: boolean
   /** Skip rendering off-screen blocks in long documents (F2.7 stage 1) */
   chunkedRendering: boolean
   /** F7.4 export defaults */
@@ -71,9 +73,10 @@ const defaults: SettingsState = {
   editorFontSize: 16,
   autosaveTimer: true,
   autosaveInterval: 30,
-  autosaveBlur: true,
+  autosaveBlur: false,
   spellcheck: false,
   renderMermaid: true,
+  autolinkUrls: false,
   chunkedRendering: true,
   defaultHtmlMode: 'folder',
   defaultPageStart: 1,

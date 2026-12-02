@@ -3,6 +3,7 @@
   import { Crepe } from '@milkdown/crepe'
   import '@milkdown/crepe/theme/common/style.css'
   import '@milkdown/crepe/theme/frame.css'
+import { blockConfig } from '@milkdown/kit/plugin/block'
   import {
     commandsCtx,
     editorViewCtx,
@@ -49,6 +50,7 @@
   import { findHighlightExtension } from '../editor/find-codemirror'
   import { findDecorationsPlugin, ProseFindEngine } from '../editor/find-prosemirror'
   import { registerFindEngine, unregisterFindEngine } from '../editor/find.svelte'
+  import { createRichTextOpsEngine, registerTextOpsEngine, unregisterTextOpsEngine } from '../editor/text-ops-engine.svelte'
   import { frontmatterPlugin } from '../editor/frontmatter-view'
   import { nodeSchemaPatches } from '../editor/schema-patches'
   import { patchLinkSerialization } from '../editor/serializer'
@@ -57,7 +59,7 @@
     handleTaskPointerDown,
     taskDoingInputRule
   } from '../editor/task-list'
-  import { normalizeEditorMarkdown } from '../markdown/normalize'
+  import { normalizeForRoundTrip } from '../markdown/normalize'
   import { GOTO_HEADING_EVENT } from '../markdown/headings'
   import {
     frontmatterBody,
@@ -95,6 +97,7 @@
   let editorSnapshot = ''
   /** Raw YAML block the mounted editor was built with. */
   let editorYaml = ''
+  let editorFrontmatter = ''
   let lastScrollTop = 0
 
   // The rich editor now stays mounted even while 源码 is shown; it is hidden
@@ -137,6 +140,7 @@
     // Baseline for the 源码 → 预览 sync below, and for the front-matter probe.
     editorSnapshot = initial
     editorYaml = yamlBody
+    editorFrontmatter = frontmatter
     lastScrollTop = element.scrollTop
     // Tracked dependency: toggling the setting rebuilds the editor so existing
     // Mermaid preview panels appear/disappear immediately.
@@ -207,6 +211,11 @@
           extensions: [findHighlightExtension]
         },
         [Crepe.Feature.BlockEdit]: {
+          // 关闭 hover 浮动块手柄：`shouldShow` 在 BlockProvider 里并未被存储/调用
+          // （见 plugin-block 源码），真正控制显隐的是 `blockConfig` 的 `filterNodes`。
+          // mousemove → selectRootNodeByDom(view, pos, filterNodes) 拿不到节点就 #hide()，
+          // 所以 filterNodes 恒返回 false 即可让手柄永不出现；斜杠菜单不受影响。
+          blockHandle: {},
           buildMenu: (builder) => {
             builder.getGroup('advanced').addItem('mermaid', {
               label: t('editor.mermaidItem'),
@@ -242,6 +251,11 @@
     crepe.editor.config((ctx) => {
       // Links serialize as `[text](url)`, never as the `<url>` shorthand.
       patchLinkSerialization(ctx)
+      // Hover 块手柄不显示：filterNodes 恒 false，mousemove 选不到节点就 #hide()。
+      ctx.update(blockConfig.key, (value) => ({
+        ...value,
+        filterNodes: () => false
+      }))
       ctx.update(uploadConfig.key, (value) => ({
         ...value,
         uploader: createUploader(() => tab.root),
@@ -281,8 +295,8 @@
         // Ignore the initial parse so opening a document is never "dirty".
         if (!ready) return
         // Both sides are normalized so the guard never reports a phantom edit.
-        const next = normalizeEditorMarkdown(markdown).markdown
-        const before = normalizeEditorMarkdown(previous).markdown
+        const next = normalizeForRoundTrip(markdown, previous).markdown
+        const before = normalizeForRoundTrip(previous, editorSnapshot).markdown
         if (next !== before) {
           // Recorded first: the 源码 sync effect compares against it and must
           // not see the tab one step ahead of the editor.
@@ -435,6 +449,25 @@
     }
   })
 
+  // Text-ops surface: the rich editor exposes its document (YAML + body) to the
+  // 编辑 menu's line/case/util ops. Writes go through replaceAll(body, true) so the
+  // tab is not marked dirty by a serializer round-trip, and the YAML card is kept.
+  $effect(() => {
+    const view = proseView
+    if (!view || mode === 'source' || !crepeRef) return
+    const engine = createRichTextOpsEngine(
+      'prose',
+      () => crepeRef!.getMarkdown(),
+      (body) => {
+        crepeRef?.editor.action(replaceAll(body, true))
+        editorSnapshot = editorFrontmatter + body
+      },
+      () => editorFrontmatter,
+      (full) => tabs.update(tab.id, full)
+    )
+    registerTextOpsEngine(engine)
+    return () => unregisterTextOpsEngine(engine)
+  })
   // The find bar talks to whichever surface is on screen: 源码 hands over when
   // it mounts, so the rich editor steps aside there and takes back over for
   // 预览 / 分栏.
@@ -466,6 +499,18 @@
     // mark the tab dirty on a pure view switch).
     crepeRef.editor.action(replaceAll(body, true))
     editorSnapshot = content
+  })
+
+  // Toggling the autolink setting re-patches the serializer so the next
+  // markdown update writes bare URLs as [url](url) or keeps them plain.
+  $effect(() => {
+    if (crepeRef) {
+      try {
+        patchLinkSerialization(crepeRef.editor.ctx)
+      } catch {
+        // Editor not ready yet; the config-stage call in the main effect covers it.
+      }
+    }
   })
 
   // Outline clicks: scroll the WYSIWYG editor to the nth heading. The outline
