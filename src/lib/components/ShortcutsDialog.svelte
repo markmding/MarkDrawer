@@ -11,6 +11,7 @@
     type ShortcutId
   } from '../shortcuts'
   import { settings } from '../stores/settings.svelte'
+  import { modalFocus } from '../ui/modal-focus'
 
   let { open, onclose }: { open: boolean; onclose: () => void } = $props()
 
@@ -76,7 +77,14 @@
       if (event.target === event.currentTarget) onclose()
     }}
   >
-    <div class="modal" role="dialog" aria-modal="true" aria-label={t('shortcuts.title')} tabindex="-1">
+    <div
+      class="modal"
+      role="dialog"
+      aria-modal="true"
+      aria-label={t('shortcuts.title')}
+      tabindex="-1"
+      use:modalFocus={{ onEscape: onclose }}
+    >
       <div class="modal-head">
         <h2>{t('shortcuts.title')}</h2>
         <button class="icon-btn" title={t('common.close')} onclick={onclose}>×</button>

@@ -4,10 +4,12 @@ import type {
   DocPayload,
   DrawerEntry,
   DrawerInfo,
+  Encoding,
   ExportFile,
   OpenFileInfo,
   SaveAttachmentResult,
-  SearchHit,
+  SearchResponse,
+  TrashItem,
   WriteOptions,
   WriteResult
 } from '../types'
@@ -17,6 +19,35 @@ import { invoke, isTauri } from './tauri'
 
 export function isDemoRoot(root: string | null): boolean {
   return root === DEMO_ROOT
+}
+
+export interface IndexStatus {
+  path: string
+  exists: boolean
+  fileCount: number
+  sizeBytes: number
+}
+
+const emptyIndexStatus: IndexStatus = {
+  path: '',
+  exists: false,
+  fileCount: 0,
+  sizeBytes: 0
+}
+
+export async function drawerIndexStatus(root: string): Promise<IndexStatus> {
+  if (isDemoRoot(root)) return emptyIndexStatus
+  return invoke<IndexStatus>('drawer_index_status', { root })
+}
+
+export async function clearDrawerIndex(root: string): Promise<IndexStatus> {
+  if (isDemoRoot(root)) return emptyIndexStatus
+  return invoke<IndexStatus>('clear_drawer_index', { root })
+}
+
+export async function rebuildDrawerIndex(root: string): Promise<IndexStatus> {
+  if (isDemoRoot(root)) return emptyIndexStatus
+  return invoke<IndexStatus>('rebuild_drawer_index', { root })
 }
 
 export async function openDrawer(path: string): Promise<DrawerInfo> {
@@ -51,11 +82,24 @@ export async function readDoc(root: string, rel: string): Promise<DocPayload> {
   return invoke<DocPayload>('read_doc', { drawer: root, rel })
 }
 
+/**
+ * Re-opens the same bytes with an explicit encoding (no guessing). Used by
+ * 文件 ▸ 以编码重新打开; the caller owns the discard confirmation.
+ */
+export async function readDocAs(
+  root: string,
+  rel: string,
+  encoding: Encoding
+): Promise<DocPayload> {
+  if (isDemoRoot(root)) return mock.readDoc(rel)
+  return invoke<DocPayload>('read_doc_as', { drawer: root, rel, encoding })
+}
+
 export async function writeDoc(
   root: string,
   rel: string,
   content: string,
-  mtime: number,
+  mtime: number | null,
   force: boolean,
   options: WriteOptions
 ): Promise<WriteResult> {
@@ -100,6 +144,29 @@ export async function deleteEntry(root: string, rel: string): Promise<void> {
   await invoke('delete_entry', { drawer: root, rel })
 }
 
+/** Lists the drawer-local trash, newest first. The demo drawer has none. */
+export async function listTrash(root: string): Promise<TrashItem[]> {
+  if (isDemoRoot(root)) return []
+  return invoke<TrashItem[]>('list_trash', { drawer: root })
+}
+
+/** Restores one trash entry and returns the path it was restored to. */
+export async function restoreTrash(root: string, id: string): Promise<string> {
+  if (isDemoRoot(root)) throw new Error('demo')
+  return invoke<string>('restore_trash', { drawer: root, id })
+}
+
+export async function purgeTrash(root: string, id: string): Promise<void> {
+  if (isDemoRoot(root)) return
+  await invoke('purge_trash', { drawer: root, id })
+}
+
+/** Permanently deletes every trash entry and returns how many were removed. */
+export async function emptyTrash(root: string): Promise<number> {
+  if (isDemoRoot(root)) return 0
+  return invoke<number>('empty_trash', { drawer: root })
+}
+
 export async function saveAttachment(
   root: string,
   name: string,
@@ -132,9 +199,9 @@ export async function searchDrawer(
   root: string,
   query: string,
   limit = 50
-): Promise<SearchHit[]> {
+): Promise<SearchResponse> {
   if (isDemoRoot(root)) return mock.search(query)
-  return invoke<SearchHit[]>('search_drawer', { drawer: root, query, limit })
+  return invoke<SearchResponse>('search_drawer', { drawer: root, query, limit })
 }
 
 export async function readAttachment(root: string, rel: string): Promise<string | null> {

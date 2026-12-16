@@ -81,6 +81,9 @@ export function preserveBlankLines(serialized: string, original: string): string
   if (original === '') return serialized
   const sGaps = gapsOf(serialized)
   const oGaps = gapsOf(original)
+  // Empty documents (or documents made only of blank lines) have no blocks to
+  // align; indexing `blocks[0]` / `oGaps[-1]` below would throw.
+  if (sGaps.length === 0 || oGaps.length === 0) return serialized
   if (sGaps.length !== oGaps.length) return serialized
 
   // Build the result block by block. The separator between block i and i+1 is
@@ -99,6 +102,26 @@ export function preserveBlankLines(serialized: string, original: string): string
   const tailNewlines = lastOriginal.trailing
   result += '\n'.repeat(tailNewlines)
   return result
+}
+
+/**
+ * Restores the end-of-file newline run to the one `original` had.
+ *
+ * Crepe keeps at most one trailing newline in its serialization, and the
+ * `previous` value it reports comes from its own last serialization. Passing
+ * that value as the reference of `preserveBlankLines` therefore caps the
+ * document's ending at one newline: `aaa\nbbb\n\n` plus one typed character
+ * came back as `aaa\nbbbX\n`, and saving silently merged the file's last blank
+ * line away (TASKS E33). The tab's own text — never the editor's echo — is the
+ * reference here.
+ */
+export function restoreTrailingNewlines(serialized: string, original: string): string {
+  const body = serialized.replace(/\n+$/, '')
+  // An emptied document has nothing to hang a run on, and an original with no
+  // content carries no ending style to inherit; leave both alone rather than
+  // inventing a file made only of blank lines.
+  if (body === '' || original === '') return serialized
+  return body + /\n*$/.exec(original)![0]
 }
 
 export function normalizeEditorMarkdown(markdown: string): NormalizedMarkdown {

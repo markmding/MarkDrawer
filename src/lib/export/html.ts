@@ -3,6 +3,7 @@ import { readAttachment } from '../api/drawer'
 import { mimeOf } from '../mime'
 import type { ExportFile, HtmlExportMode } from '../types'
 import { collectAssetPaths, renderMarkdown, renderMermaid } from './markdown'
+import { buildPlainPrintBody } from './pdf'
 import { buildDocument, exportThemeCss } from './themes'
 
 export interface HtmlExportOptions {
@@ -81,6 +82,45 @@ export async function buildHtmlExport(options: HtmlExportOptions): Promise<HtmlE
       }))
   ]
   return { html, files, missing }
+}
+
+/**
+ * Typography for a plain-text print.
+ *
+ * The built-in export CSS styles `pre` as a code card (background, border,
+ * padding, smaller text); a printed text file should read like paper, not like
+ * a highlighted code block, and it must keep the print font metrics so the
+ * paginator and the printed page measure the same thing.
+ */
+const PLAIN_TEXT_CSS = `
+.mk-plain {
+  background: none; border: none; border-radius: 0; padding: 0; margin: 0;
+  overflow: visible; white-space: pre-wrap; word-break: break-word;
+  font-family: var(--mk-mono); font-size: inherit;
+  line-height: var(--mk-print-line-height); color: var(--mk-text);
+}
+.mk-plain code { background: none; padding: 0; font: inherit; color: inherit; }
+`
+
+/**
+ * Prints a plain-text file: escaped content, no Markdown rendering, no assets.
+ *
+ * Mirrors `HtmlExportResult` so the print dialog can use either builder without
+ * a second state shape. `files` and `missing` stay empty — a text file cannot
+ * reference an attachment.
+ */
+export function buildPlainTextExport(options: {
+  text: string
+  title: string
+  theme: 'light' | 'dark'
+  customCss?: string
+}): HtmlExportResult {
+  const customCss = PLAIN_TEXT_CSS + (options.customCss ? `\n${options.customCss}` : '')
+  return {
+    html: buildDocument(options.title, buildPlainPrintBody(options.text), options.theme, customCss),
+    files: [],
+    missing: []
+  }
 }
 
 /** Preview document used inside the export dialog iframe. */

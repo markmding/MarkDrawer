@@ -8,9 +8,20 @@
 // into an empty directory gives a buildable tree: npm ci && npm run desktop:build.
 
 import { execFileSync } from 'node:child_process'
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  writeFileSync
+} from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, relative, resolve } from 'node:path'
+import { basename, join, relative, resolve } from 'node:path'
 
 const root = resolve(import.meta.dirname, '..')
 const { version } = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
@@ -27,7 +38,15 @@ const EXCLUDED_DIRS = new Set([
   'target',
   'gen',
   'markup-artifacts',
+  // 内部开发、代理与编辑器配置
+  '.github',
   '.claude',
+  '.cursor',
+  '.codex',
+  '.gemini',
+  '.agents',
+  '.agent',
+  '.continue',
   '.idea',
   '.vscode',
   // 设计与开发文档：源码包只保留「能编译」所需的东西。
@@ -38,12 +57,20 @@ const EXCLUDED_FILES = [
   /\.log$/i,
   /\.zip$/i,
   /\.7z$/i,
+  /\.code-workspace$/i,
   /^\.DS_Store$/i,
   // 需求 / 变更 / 任务 / 开发日志
   /^prd\.md$/i,
   /^CHANGELOG\.md$/i,
   /^TASKS\.md$/i,
-  /^TODOS\.md$/i
+  /^TODOS\.md$/i,
+  // 代理与内部开发说明
+  /^AGENTS\.md$/i,
+  /^CLAUDE\.md$/i,
+  /^GEMINI\.md$/i,
+  /^\.cursorrules$/i,
+  /^\.windsurfrules$/i,
+  /^\.clinerules$/i
 ]
 
 function* walk(dir) {
@@ -116,9 +143,18 @@ try {
   rmSync(stageParent, { recursive: true, force: true })
 }
 
+function writeChecksum(file) {
+  const hash = createHash('sha256').update(readFileSync(file)).digest('hex')
+  const sidecar = `${file}.sha256`
+  writeFileSync(sidecar, `${hash}  ${basename(file)}\n`)
+  console.log(`校验和：${sidecar}`)
+}
+
+writeChecksum(archivePath)
+
 const kb = (path) => (statSync(path).size / 1024).toFixed(0)
 console.log(`\n源码包：${archivePath} (${kb(archivePath)} KB)`)
 console.log(`包含：${files} 个文件，原始 ${(bytes / 1024).toFixed(0)} KB`)
 console.log(
-  '已排除：node_modules、.git、dist、src-tauri/target、src-tauri/gen、*.log、*.zip、*.7z、prd.md、CHANGELOG.md、TASKS.md、TODOS.md、docs/、design/'
+  '已排除：node_modules、.git、.github、dist、src-tauri/target、src-tauri/gen、docs/、design/、AGENTS.md、代理与编辑器配置、*.log、*.zip、*.7z'
 )

@@ -16,6 +16,20 @@ class DrawerStore {
   loading = $state(false)
   error = $state<string | null>(null)
   isDemo = $state(false)
+  /**
+   * False when the app's own folders (`data/`, `attachments/`) could not be
+   * created, so pasted attachments will fail. The drawer itself still reads,
+   * which is why this is a warning rather than an `error`.
+   */
+  appDirsOk = $state(true)
+  /**
+   * False when the drawer opened but its file watcher could not start, so
+   * automatic refresh is unavailable. The drawer is still usable (the tree and
+   * search read the real folder), which is why this is a warning and not an
+   * `error`: reporting the open as failed used to leave the new drawer applied
+   * while the caller thought nothing had happened (TASKS E39).
+   */
+  watchOk = $state(true)
 
   get isOpen(): boolean {
     return this.root !== null
@@ -28,32 +42,54 @@ class DrawerStore {
   }
 
   async open(path: string): Promise<boolean> {
+    const generation = ++this.openGeneration
     this.loading = true
     this.error = null
     try {
       const info = await api.openDrawer(path)
+      // A later open/choose superseded this one; keep the newest drawer.
+      if (generation !== this.openGeneration) return false
       this.apply(info)
-      if (!this.isDemo) await api.watchDrawer(info.root)
+      // Watching is a separate step: the folder is already open, so a watcher
+      // failure must not report the open as failed — that left the caller
+      // closing the *old* drawer's tabs while the new root was live, and the
+      // files of the new one looked like stray single-file tabs (E39).
+      let watching = true
+      if (!this.isDemo) {
+        try {
+          await api.watchDrawer(info.root)
+        } catch {
+          watching = false
+        }
+        // A superseded open must not overwrite the newest drawer's flag.
+        if (generation !== this.openGeneration) return false
+      }
+      this.watchOk = watching
       return true
     } catch (error) {
+      if (generation !== this.openGeneration) return false
       this.error = error instanceof Error ? error.message : String(error)
       return false
     } finally {
-      this.loading = false
+      if (generation === this.openGeneration) this.loading = false
     }
   }
 
   async openDemo(): Promise<void> {
+    const generation = ++this.openGeneration
     this.loading = true
     this.error = null
     try {
       const info = await api.openDrawer(DEMO_ROOT)
+      if (generation !== this.openGeneration) return
       this.apply(info)
       this.isDemo = true
+      // The demo drawer has no watcher by design, so it is never "degraded".
+      this.watchOk = true
       // Stop watching any real drawer that was open before switching to demo.
       await api.unwatchDrawer()
     } finally {
-      this.loading = false
+      if (generation === this.openGeneration) this.loading = false
     }
   }
 
@@ -62,26 +98,45 @@ class DrawerStore {
   private levelInFlight: Map<string, Promise<void>> = new Map()
 
   private refreshInFlight: Promise<void> | null = null
+  /** A change arrived while a scan was running; run once more when it ends. */
+  private refreshAgain = false
+  /** Guards `open` results from a slower, superseded drawer switch. */
+  private openGeneration = 0
 
   async refresh(): Promise<void> {
     if (!this.root) return
-    if (this.refreshInFlight) return this.refreshInFlight
-    this.refreshInFlight = this.doRefresh().finally(() => {
+    if (this.refreshInFlight) {
+      this.refreshAgain = true
+      return this.refreshInFlight
+    }
+    this.refreshInFlight = this.doRefreshLoop().finally(() => {
       this.refreshInFlight = null
     })
     return this.refreshInFlight
   }
 
-  private async doRefresh(): Promise<void> {
-    if (!this.root) return
-    try {
-      const info = await api.openDrawer(this.root)
-      const expanded = this.expanded
-      this.apply(info)
-      this.expanded = expanded
-    } catch (error) {
-      this.error = error instanceof Error ? error.message : String(error)
-    }
+  /**
+   * Rescans until no change arrived during the scan. A burst of watcher events
+   * during a slow scan would otherwise leave the tree stale forever, because
+   * every later `refresh` was folded into the already-running request.
+   */
+  private async doRefreshLoop(): Promise<void> {
+    do {
+      this.refreshAgain = false
+      const root = this.root
+      if (!root) return
+      try {
+        const info = await api.openDrawer(root)
+        // The user switched drawers while this scan was in flight.
+        if (this.root !== root) return
+        const expanded = this.expanded
+        this.apply(info)
+        this.expanded = expanded
+      } catch (error) {
+        if (this.root !== root) return
+        this.error = error instanceof Error ? error.message : String(error)
+      }
+    } while (this.refreshAgain && this.root)
   }
 
   /**
@@ -140,15 +195,26 @@ class DrawerStore {
       await existing
       return
     }
+    /**
+     * E14: the request belongs to the drawer that was open when it started.
+     * `apply()` clears `loadedLevels` / `levelInFlight` on a switch, but the
+     * in-flight promise survives, and splicing its result by relative path
+     * would graft the old drawer's children into the new tree. Compare the root
+     * before touching any state (and before clearing our own in-flight marker,
+     * which by then may belong to the new drawer).
+     */
+    const root = this.root
     const task = (async () => {
       try {
-        const children = await api.listDirLevel(this.root!, path)
+        const children = await api.listDirLevel(root, path)
+        if (root !== this.root) return
         this.loadedLevels.add(path)
         this.attachLevel(path, children)
       } catch (error) {
+        if (root !== this.root) return
         this.error = error instanceof Error ? error.message : String(error)
       } finally {
-        this.levelInFlight.delete(path)
+        if (root === this.root) this.levelInFlight.delete(path)
       }
     })()
     this.levelInFlight.set(path, task)
@@ -191,14 +257,36 @@ class DrawerStore {
   }
 
   private apply(info: DrawerInfo): void {
+    // A watcher-driven rescan usually finds the same tree. Assigning a fresh
+    // array anyway re-renders every row (the sidebar visibly refreshed after
+    // each save); keep the old identity when nothing changed.
+    const sameTree = this.root === info.root && sameEntries(this.entries, info.entries)
     this.root = info.root
     this.name = info.name
-    this.entries = info.entries
+    if (!sameTree) this.entries = info.entries
     this.isDemo = api.isDemoRoot(info.root)
+    this.appDirsOk = info.appDirsOk !== false
     // A fresh full tree reloaded the levels we had fetched lazily.
     this.loadedLevels.clear()
     this.levelInFlight.clear()
   }
+}
+
+/** Structural equality for two drawer trees (paths, kinds, names, children). */
+function sameEntries(a: DrawerEntry[], b: DrawerEntry[]): boolean {
+  if (a.length !== b.length) return false
+  for (let index = 0; index < a.length; index += 1) {
+    const left = a[index]
+    const right = b[index]
+    if (left.path !== right.path || left.kind !== right.kind || left.name !== right.name) {
+      return false
+    }
+    const leftChildren = left.children ?? []
+    const rightChildren = right.children ?? []
+    if (leftChildren.length !== rightChildren.length) return false
+    if (!sameEntries(leftChildren, rightChildren)) return false
+  }
+  return true
 }
 
 export const drawer = new DrawerStore()

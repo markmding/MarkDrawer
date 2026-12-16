@@ -1,7 +1,9 @@
 <script lang="ts">
   // MARK#EZVE.COM
   import { APP_VERSION } from '../brand'
-  import { t } from '../i18n'
+  import { isDemoRoot } from '../api/drawer'
+  import { CONVERT_OPTIONS } from '../encoding'
+  import { errorMessage, t } from '../i18n'
   import { tabs } from '../stores/tabs.svelte'
   import { drawer } from '../stores/drawer.svelte'
   import type { Encoding, Eol } from '../types'
@@ -13,9 +15,11 @@
     drawer.isDemo && rootLabel === drawer.root
   )
 
-  const stats = $derived.by(() => {
-    if (!active) return { words: 0, lines: 0 }
-    const text = active.content
+  let stats = $state({ words: 0, lines: 0 })
+
+  /** Counts words/lines; debounced because it scans the whole document. */
+  function countStats(content: string): { words: number; lines: number } {
+    const text = content
       .replace(/```[\s\S]*?```/g, ' ')
       .replace(/`[^`]*`/g, ' ')
       .replace(/[#>*_~|-]/g, ' ')
@@ -25,19 +29,33 @@
       .trim()
       .split(/\s+/)
       .filter(Boolean).length
-    return {
-      words: cjk + latin,
-      lines: active.content.split('\n').length
-    }
+    return { words: cjk + latin, lines: content.split('\n').length }
+  }
+
+  $effect(() => {
+    const content = active?.content ?? ''
+    const timer = setTimeout(() => {
+      stats = countStats(content)
+    }, 150)
+    return () => clearTimeout(timer)
   })
 
   const saveState = $derived.by(() => {
     if (!active) return { label: '', cls: '' }
     if (active.saving) return { label: t('status.saving'), cls: 'dirty' }
     if (tabs.saveError) return { label: t('status.saveFailed'), cls: 'error' }
+    // The demo drawer has no disk file: `tabs.save` refuses and keeps the tab
+    // dirty, so say why instead of leaving a dot that never clears.
+    if (active.dirty && isDemoRoot(active.root)) {
+      return { label: t('status.demoUnsaved'), cls: 'dirty' }
+    }
     if (active.dirty) return { label: t('status.unsaved'), cls: 'dirty' }
     return { label: t('status.saved'), cls: '' }
   })
+
+  const saveHint = $derived(
+    active && isDemoRoot(active.root) ? t('status.demoUnsavedTitle') : ''
+  )
 
   const encodingValue = $derived(
     active ? (active.encoding === 'utf8' && active.bom ? 'utf8-bom' : active.encoding) : 'utf8'
@@ -57,6 +75,25 @@
 </script>
 
 <footer class="statusbar">
+  <span
+    class="status-mode"
+    title={
+      drawer.isDemo
+        ? t('status.modeDemo')
+        : drawer.isOpen
+          ? t('status.modeDrawer')
+          : tabs.active
+            ? t('status.modeSingle')
+            : t('status.modeWelcome')
+    }>
+    {#if drawer.isDemo}
+      {t('status.modeDemo')}
+    {:else if drawer.isOpen}
+      {t('status.modeDrawer')}
+    {:else if tabs.active}
+      {t('status.modeSingle')}
+    {/if}
+  </span>
   <span title={rootLabel}>
     {#if rootLabel}{rootIsDemo ? t('drawer.demoBadge') : rootLabel}{/if}
   </span>
@@ -71,10 +108,9 @@
       value={encodingValue}
       onchange={changeEncoding}
     >
-      <option value="utf8">UTF-8</option>
-      <option value="utf8-bom">UTF-8 BOM</option>
-      <option value="gbk">GBK</option>
-      <option value="ansi">ANSI</option>
+      {#each CONVERT_OPTIONS as option (option.label)}
+        <option value={option.bom ? 'utf8-bom' : option.id}>{option.label}</option>
+      {/each}
     </select>
     <select
       class="status-select"
@@ -86,7 +122,7 @@
       <option value="lf">LF</option>
       <option value="crlf">CRLF</option>
     </select>
-    <span title={tabs.saveError ?? ''}>
+    <span title={tabs.saveError ? errorMessage(tabs.saveError) : saveHint}>
       <span class="status-dot {saveState.cls}"></span>{saveState.label}
     </span>
   {:else}

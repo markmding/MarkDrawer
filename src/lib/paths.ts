@@ -3,6 +3,24 @@ import type { Eol } from './types'
 
 /** Drawer-relative path helpers. All paths use forward slashes. */
 
+/**
+ * Windows compares paths case-insensitively, POSIX does not. One
+ * implementation is shared by the tab list and the recent-files list: two
+ * comparisons disagreeing is how the same note ends up open twice.
+ */
+const CASE_INSENSITIVE =
+  typeof navigator !== 'undefined' && /Windows/i.test(navigator.userAgent)
+
+export function pathKey(path: string): string {
+  const slashed = path.replace(/\\/g, '/')
+  return CASE_INSENSITIVE ? slashed.toLowerCase() : slashed
+}
+
+/** Compares two absolute paths under the platform's case rules. */
+export function samePath(a: string, b: string): boolean {
+  return pathKey(a) === pathKey(b)
+}
+
 export function basename(path: string): string {
   const normalized = path.replace(/\\/g, '/')
   const index = normalized.lastIndexOf('/')

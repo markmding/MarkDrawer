@@ -1,8 +1,9 @@
 <script lang="ts">
   // MARK#EZVE.COM
   import * as api from '../api/drawer'
-  import { t, type MessageKey } from '../i18n'
+  import { errorMessage, t, type MessageKey } from '../i18n'
   import { stripExtension } from '../paths'
+  import { modalFocus, holdDialogFocus } from '../ui/modal-focus'
 
   interface TemplateItem {
     name: string
@@ -30,20 +31,27 @@
   let {
     open,
     folder = '',
+    root = '',
     onclose,
     oncreate
   }: {
     open: boolean
     folder?: string
+    root?: string
     onclose: () => void
     oncreate: (name: string, content: string) => Promise<void> | void
   } = $props()
+
+  /** Location hint: the full folder the new note will be created in. */
+  const locationLabel = $derived(root ? [root, folder].join('/') : folder || t('newDoc.root'))
 
   let name = $state('')
   let selected = $state('')
   let templates = $state<TemplateItem[]>([])
   let loading = $state(false)
   let busy = $state(false)
+  /** Focus parks here while `busy` disables the create button. */
+  let panelEl = $state<HTMLElement | null>(null)
   let error = $state('')
 
   $effect(() => {
@@ -79,11 +87,12 @@
     const template = templates.find((item) => item.name === selected)
     error = ''
     busy = true
+    holdDialogFocus(panelEl)
     try {
       await oncreate(trimmed, template?.content ?? '')
       onclose()
     } catch (cause) {
-      error = cause instanceof Error ? cause.message : String(cause)
+      error = errorMessage(cause)
     } finally {
       busy = false
     }
@@ -98,7 +107,15 @@
       if (event.target === event.currentTarget) onclose()
     }}
   >
-    <div class="modal" role="dialog" aria-modal="true" aria-label={t('newDoc.title')} tabindex="-1">
+    <div
+      class="modal"
+      role="dialog"
+      aria-modal="true"
+      aria-label={t('newDoc.title')}
+      tabindex="-1"
+      bind:this={panelEl}
+      use:modalFocus={{ onEscape: onclose, initial: '#new-doc-name' }}
+    >
       <div class="modal-head">
         <h2>{t('newDoc.title')}</h2>
         <button class="icon-btn" title={t('common.close')} onclick={onclose}>×</button>
@@ -114,11 +131,12 @@
               placeholder={t('newDoc.placeholder')}
               oninput={() => (error = '')}
               onkeydown={(event) => {
+                if (event.isComposing || event.keyCode === 229) return
                 if (event.key === 'Enter') void submit()
               }}
             />
             <span class="hint">
-              {t('newDoc.location', { folder: folder || t('newDoc.root') })}
+              {t('newDoc.location', { folder: locationLabel })}
             </span>
           </div>
 

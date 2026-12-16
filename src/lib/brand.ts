@@ -2,7 +2,14 @@
 // Author watermark. Single source of truth for the product identity; the same
 // marker is embedded (invisibly) into exported documents by export/themes.ts.
 
-export const BRAND_NAME = 'Mark Drawer'
+/**
+ * Brand naming (user-confirmed 2026-12-09): the product's formal name is
+ * `MarkDrawer` — no space, no Chinese suffix — and every functional surface
+ * (window, tray, menus, dialogs, status bar, exports, registry verbs) uses it.
+ * `MarkDrawer 文屉` is a brand lockup for the About dialog and the README cover
+ * only; `文屉` is never the app name in prose.
+ */
+export const BRAND_NAME = 'MarkDrawer'
 export const BRAND_NAME_ZH = '文屉'
 export const BRAND_FULL = `${BRAND_NAME} ${BRAND_NAME_ZH}`
 export const BRAND_SLOGAN_ZH = '随文一屉 奇思几许'
@@ -14,7 +21,7 @@ export const BRAND_DESC_EN =
 export const APP_VERSION = __APP_VERSION__
 
 /** Path of the welcome note seeded into the demo drawer. */
-export const WELCOME_DOC = '欢迎使用文屉.md'
+export const WELCOME_DOC = '欢迎使用 MarkDrawer.md'
 
 /**
  * Invisible author watermark.

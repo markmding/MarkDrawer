@@ -1,8 +1,17 @@
 // MARK#EZVE.COM
 import { HighlightStyle, syntaxHighlighting } from '@codemirror/language'
-import { languages } from '@codemirror/language-data'
 import { EditorView } from '@codemirror/view'
 import { tags as t } from '@lezer/highlight'
+import {
+  mdCodeMark,
+  mdEmphasisMark,
+  mdHeaderMark,
+  mdLinkMark,
+  mdListMark,
+  mdQuoteMark,
+  mdTableMark,
+  sourceLanguages
+} from './languages'
 
 /**
  * Token colours come from the active theme (`--tok-*` in `themes/*.css`,
@@ -61,7 +70,21 @@ export const codeHighlightStyle = HighlightStyle.define([
   { tag: [t.quote], color: 'var(--text-muted)', fontStyle: 'italic' },
   { tag: [t.list], color: 'var(--tok-keyword)' },
   { tag: [t.contentSeparator], color: 'var(--tok-punctuation)' },
-  { tag: [t.escape], color: 'var(--tok-number)' }
+  { tag: [t.escape], color: 'var(--tok-number)' },
+
+  /*
+   * Markdown source marks, one colour per role. Without these the parser
+   * reports `#`, `>`, `-`, `*`, backticks, link brackets and table pipes as a
+   * single `processingInstruction` tag, so the whole source view looked flat.
+   * Declared last so they win over that generic rule.
+   */
+  { tag: mdHeaderMark, color: 'var(--tok-heading)' },
+  { tag: mdQuoteMark, color: 'var(--text-faint)' },
+  { tag: mdListMark, color: 'var(--tok-keyword)' },
+  { tag: mdEmphasisMark, color: 'var(--tok-operator)' },
+  { tag: mdCodeMark, color: 'var(--tok-string)' },
+  { tag: mdLinkMark, color: 'var(--tok-link)' },
+  { tag: mdTableMark, color: 'var(--tok-punctuation)' }
 ])
 
 export const codeHighlighting = syntaxHighlighting(codeHighlightStyle)
@@ -131,4 +154,4 @@ export const codeBlockEditorTheme = EditorView.theme(
 )
 
 /** Language data for Crepe's language picker and fenced-block highlighting. */
-export const codeLanguages = languages
+export const codeLanguages = sourceLanguages

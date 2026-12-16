@@ -1,6 +1,6 @@
 // MARK#EZVE.COM
 import katexCss from 'katex/dist/katex.min.css?inline'
-import { APP_VERSION, BRAND_FULL, WATERMARK, invisibleWatermark } from '../brand'
+import { APP_VERSION, BRAND_NAME, WATERMARK, invisibleWatermark } from '../brand'
 
 export type ExportTheme = 'light' | 'dark'
 
@@ -239,10 +239,14 @@ const dark = `
 `
 
 /*
- * Print is always on white paper, whatever the screen theme is: the dark
- * palette must not leak pale text or dark code blocks onto the printed page.
- * Custom properties are declared !important so a theme's dark block (which
- * comes later in the document) cannot override them.
+ * Print is always on white paper by default, whatever the screen theme is: the
+ * dark palette must not leak pale text or dark code blocks onto the printed
+ * page. Custom properties are declared !important so a theme's dark block
+ * (which comes later in the document) cannot override them.
+ *
+ * The print dialog can ask for dark paper instead (`data-print-theme="dark"`,
+ * set by the paginator), which re-declares the same variables below. Light is
+ * still the default because it is the one that saves ink.
  */
 const print = `
 @page {
@@ -264,7 +268,21 @@ const print = `
     --mk-callout-info: #0b5c80 !important;
     --mk-callout-success: #1a5c1f !important;
   }
-  html, body { background: #fff; color: var(--mk-text); }
+  :root[data-print-theme='dark'] {
+    --mk-text: #e3e5e9 !important;
+    --mk-muted: #9aa0aa !important;
+    --mk-border: #3a4048 !important;
+    --mk-surface: #232830 !important;
+    --mk-accent: #7aa2f7 !important;
+    --mk-bg: #1b1f24 !important;
+    --mk-code-bg: #232830 !important;
+    --mk-callout-tip: #7fd08a !important;
+    --mk-callout-warning: #e2b95c !important;
+    --mk-callout-danger: #ef8b83 !important;
+    --mk-callout-info: #6fb6db !important;
+    --mk-callout-success: #7fd08a !important;
+  }
+  html, body { background: var(--mk-bg, #fff); color: var(--mk-text, #000); }
   body {
     font-family: var(--mk-print-font);
     font-size: var(--mk-print-font-size);
@@ -299,7 +317,7 @@ export function buildDocument(
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<meta name="generator" content="${escapeHtml(`${BRAND_FULL} ${APP_VERSION}`)}" />
+<meta name="generator" content="${escapeHtml(`${BRAND_NAME} ${APP_VERSION}`)}" />
 <meta name="author" content="${WATERMARK}" />
 <meta name="mark-drawer-signature" content="${invisibleWatermark()}" />
 <title>${escapeHtml(title)}</title>

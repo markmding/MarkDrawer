@@ -3,6 +3,7 @@ use crate::error::{AppError, AppResult};
 use ignore::{Walk, WalkBuilder};
 use std::fs;
 use std::path::{Component, Path, PathBuf};
+use std::sync::OnceLock;
 
 /// Directories that never show up in the tree or the search index.
 pub const SKIP_DIRS: &[&str] = &[
@@ -13,7 +14,7 @@ pub const SKIP_DIRS: &[&str] = &[
     ".trash",
     ".markup",
     ".mark-drawer-trash",
-    // Trash folder used before the Mark Drawer rename; still hidden so old
+    // Trash folder used before the MarkDrawer rename; still hidden so old
     // drawers look clean.
     ".markup-trash",
 ];
@@ -50,12 +51,35 @@ pub fn normalize(path: &Path) -> PathBuf {
     out
 }
 
+/// True when `path` is a symbolic link, Windows junction, or another reparse
+/// point. Missing paths report `false`.
+fn is_link_like(path: &Path) -> bool {
+    let Ok(meta) = fs::symlink_metadata(path) else {
+        return false;
+    };
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+        meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
+    }
+    #[cfg(not(windows))]
+    {
+        meta.file_type().is_symlink()
+    }
+}
+
 /// Joins a drawer-relative path and guarantees the result stays inside the
 /// drawer — the core of the F1 security rule.
+///
+/// Lexical normalization alone is not enough: a symlink or NTFS junction inside
+/// the drawer can point outside it while its textual path still starts with the
+/// drawer root. Every existing component below the root is therefore checked
+/// for a reparse point.
 pub fn resolve_in_drawer(drawer: &Path, rel: &str) -> AppResult<PathBuf> {
     let rel = rel.trim();
     if rel.is_empty() {
-        return Err(AppError::Message("路径不能为空".into()));
+        return Err(AppError::coded("path_empty", ""));
     }
     let rel_path = Path::new(rel);
     if rel_path.is_absolute() {
@@ -66,6 +90,19 @@ pub fn resolve_in_drawer(drawer: &Path, rel: &str) -> AppResult<PathBuf> {
     if !target.starts_with(&drawer_norm) {
         return Err(AppError::OutsideDrawer(rel.to_string()));
     }
+
+    if let Ok(inside) = target.strip_prefix(&drawer_norm) {
+        let mut probe = drawer_norm.clone();
+        for component in inside.components() {
+            if let Component::Normal(part) = component {
+                probe.push(part);
+                if is_link_like(&probe) {
+                    return Err(AppError::OutsideDrawer(rel.to_string()));
+                }
+            }
+        }
+    }
+
     Ok(target)
 }
 
@@ -129,6 +166,67 @@ pub fn level_walker(root: &Path) -> Walk {
 /// executable so opening a note never scatters app folders into the user's
 /// document folders.
 pub const APP_DIRS: &[&str] = &["attachments", "themes", "templates"];
+
+/// App-managed data (settings, later the search index). `primary` is `<exe>/data`
+/// so portable installs carry their data with the executable; when that folder
+/// cannot be written (e.g. Program Files), `fallback` — the OS user-space app
+/// directory, named `com.ezve.markdrawer` by Tauri's identifier — is used and
+/// mirrored under the same `data/` layout.
+pub const DATA_DIR_NAME: &str = "data";
+
+fn can_write_dir(dir: &Path) -> bool {
+    if fs::create_dir_all(dir).is_err() {
+        return false;
+    }
+    let probe = dir.join(format!(".mk-write-test-{}", std::process::id()));
+    let ok = fs::write(&probe, b"ok").is_ok();
+    let _ = fs::remove_file(&probe);
+    ok
+}
+
+/// Which of the two canonical data roots is actually usable. `Unavailable`
+/// means neither could be probed, so the UI must not claim one is active.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DataDirState {
+    Primary,
+    Fallback,
+    Unavailable,
+}
+
+/// Process-wide resolved data directory, initialised once at startup so the
+/// search index and the settings file always share the same root.
+static DATA_DIR: OnceLock<(PathBuf, DataDirState)> = OnceLock::new();
+
+/// Probes the two complete data directories and reports which one is usable.
+///
+/// Both arguments are already the final `.../data` paths: this function never
+/// appends [`DATA_DIR_NAME`] again, so a caller passing a directory that
+/// already ends in `data` cannot accidentally produce `data/data`.
+pub fn probe_data_dir(primary: &Path, fallback: Option<&Path>) -> (PathBuf, DataDirState) {
+    if can_write_dir(primary) {
+        return (primary.to_path_buf(), DataDirState::Primary);
+    }
+    if let Some(fallback) = fallback {
+        if can_write_dir(fallback) {
+            return (fallback.to_path_buf(), DataDirState::Fallback);
+        }
+    }
+    // Last resort: still return primary so callers surface the real write error.
+    (primary.to_path_buf(), DataDirState::Unavailable)
+}
+
+pub fn init_data_dir(primary: &Path, fallback: Option<&Path>) {
+    let _ = DATA_DIR.set(probe_data_dir(primary, fallback));
+}
+
+pub fn data_dir() -> Option<&'static PathBuf> {
+    DATA_DIR.get().map(|(path, _)| path)
+}
+
+/// Resolved root plus the reason it was chosen; `None` before startup resolves it.
+pub fn data_root() -> Option<(&'static Path, DataDirState)> {
+    DATA_DIR.get().map(|(path, state)| (path.as_path(), *state))
+}
 
 /// Directory containing the running executable (falls back to the CWD when the
 /// executable path is unavailable, which only happens in exotic embedders).
@@ -257,8 +355,39 @@ mod tests {
     }
 
     #[test]
+    fn probe_data_dir_reports_primary_fallback_and_unavailable() {
+        let root =
+            std::env::temp_dir().join(format!("markdrawer-data-probe-{}", std::process::id()));
+        fs::create_dir_all(&root).unwrap();
+        let primary = root.join("primary").join(DATA_DIR_NAME);
+        let fallback = root.join("fallback").join(DATA_DIR_NAME);
+
+        assert_eq!(
+            probe_data_dir(&primary, Some(&fallback)),
+            (primary.clone(), DataDirState::Primary)
+        );
+
+        // A file where a directory belongs makes `create_dir_all` fail, which is
+        // how a read-only install location behaves for this probe.
+        let blocked = root.join("blocked");
+        fs::write(&blocked, b"x").unwrap();
+        let unwritable = blocked.join(DATA_DIR_NAME);
+        assert_eq!(
+            probe_data_dir(&unwritable, Some(&fallback)),
+            (fallback.clone(), DataDirState::Fallback)
+        );
+        assert_eq!(
+            probe_data_dir(&unwritable, None),
+            (unwritable.clone(), DataDirState::Unavailable)
+        );
+
+        fs::remove_dir_all(&root).ok();
+    }
+
+    #[test]
     fn seeds_builtin_themes_without_overwriting_user_edits() {
-        let root = std::env::temp_dir().join(format!("markdrawer-theme-seed-{}", std::process::id()));
+        let root =
+            std::env::temp_dir().join(format!("markdrawer-theme-seed-{}", std::process::id()));
         fs::create_dir_all(root.join("themes")).unwrap();
 
         seed_builtin_themes(&root).unwrap();
@@ -280,7 +409,8 @@ mod tests {
 
     #[test]
     fn seeds_builtin_templates_without_overwriting_user_edits() {
-        let root = std::env::temp_dir().join(format!("markdrawer-template-seed-{}", std::process::id()));
+        let root =
+            std::env::temp_dir().join(format!("markdrawer-template-seed-{}", std::process::id()));
         fs::create_dir_all(root.join("templates")).unwrap();
 
         seed_builtin_templates(&root).unwrap();
@@ -298,8 +428,14 @@ mod tests {
             let body = fs::read_to_string(root.join("templates").join(name)).unwrap();
             assert!(body.starts_with("# "), "{name} needs a title");
             assert!(body.contains(" / "), "{name} needs a bilingual title");
-            assert!(body.contains("怎么用 / How to use"), "{name} needs the usage block");
-            assert!(body.contains("[~]"), "{name} should demo the three-state task");
+            assert!(
+                body.contains("怎么用 / How to use"),
+                "{name} needs the usage block"
+            );
+            assert!(
+                body.contains("[~]"),
+                "{name} should demo the three-state task"
+            );
         }
 
         fs::write(root.join("templates/note.md"), "# 我的模板\n").unwrap();
@@ -312,7 +448,8 @@ mod tests {
 
     #[test]
     fn renames_legacy_chinese_templates_in_place() {
-        let root = std::env::temp_dir().join(format!("markdrawer-template-rename-{}", std::process::id()));
+        let root =
+            std::env::temp_dir().join(format!("markdrawer-template-rename-{}", std::process::id()));
         let dir = root.join("templates");
         fs::create_dir_all(&dir).unwrap();
         // A user-edited legacy template: the content must survive the rename.

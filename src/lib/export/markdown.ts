@@ -20,6 +20,71 @@ const CALLOUT_LABEL: Record<string, string> = {
   success: '完成'
 }
 
+/** Elements that have no place in an exported note and can execute or fetch. */
+const BLOCKED_TAGS = new Set([
+  'script',
+  'iframe',
+  'object',
+  'embed',
+  'applet',
+  'frame',
+  'frameset',
+  'base',
+  'meta',
+  'link',
+  'style',
+  'form'
+])
+
+const URL_ATTRIBUTES = new Set(['href', 'src', 'xlink:href', 'action', 'poster'])
+
+function isSafeUrl(value: string): boolean {
+  // Strip control characters and whitespace that browsers ignore, so
+  // `java\tscript:` cannot slip through.
+  const url = value.replace(/[\u0000-\u0020\u007F]+/g, '')
+  if (!url) return true
+  return !/^(javascript:|vbscript:|data:text\/html|data:application\/xhtml)/i.test(url)
+}
+
+/**
+ * Drops script-capable markup from user-authored raw HTML.
+ *
+ * Markdown is parsed with `allowDangerousHtml`, so a note can contain arbitrary
+ * `<script>` / `onerror=` content. Exports are opened in a normal browser, where
+ * running that code is a real risk; this allowlist strips the dangerous tags and
+ * attributes while keeping benign HTML (details, kbd, inline styles from KaTeX).
+ */
+export function sanitizeRenderedHtml(html: string): string {
+  if (typeof document === 'undefined') return html
+  const template = document.createElement('template')
+  template.innerHTML = html
+  const walker = document.createTreeWalker(template.content, NodeFilter.SHOW_ELEMENT)
+  const elements: Element[] = []
+  let node = walker.nextNode()
+  while (node) {
+    elements.push(node as Element)
+    node = walker.nextNode()
+  }
+
+  for (const element of elements) {
+    if (BLOCKED_TAGS.has(element.tagName.toLowerCase())) {
+      element.remove()
+      continue
+    }
+    for (const attribute of [...element.attributes]) {
+      const name = attribute.name.toLowerCase()
+      if (name.startsWith('on') || name === 'srcdoc' || name === 'formaction') {
+        element.removeAttribute(attribute.name)
+        continue
+      }
+      if (URL_ATTRIBUTES.has(name) && !isSafeUrl(attribute.value)) {
+        element.removeAttribute(attribute.name)
+      }
+    }
+  }
+  return template.innerHTML
+}
+
 /**
  * Turns GFM-style callouts (`> [!TIP] title`) into
  * `<div class="callout callout-tip">` while keeping the body as markdown.
@@ -138,7 +203,9 @@ export async function renderMarkdown(markdown: string): Promise<string> {
     .use(rehypeHighlight, { detect: false, ignoreMissing: true })
     .use(rehypeStringify, { allowDangerousHtml: true })
     .process(body)
-  return frontmatterHtml(frontmatter) + String(file)
+  // Raw HTML is allowed through the parser, but never into an exported file
+  // with scripts or event handlers intact.
+  return frontmatterHtml(frontmatter) + sanitizeRenderedHtml(String(file))
 }
 
 /** Replaces mermaid code blocks with rendered SVG. Browser-only. */

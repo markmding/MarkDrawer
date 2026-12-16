@@ -1,12 +1,14 @@
 /*
  * Monokai Pro — 官方深色 + 同色系衍生浅色
  *
- * Mark Drawer 主题文件：同时作用于应用界面、编辑器和导出文档。
+ * MarkDrawer 主题文件：同时作用于应用界面、编辑器和导出文档。
  * 明暗变体由「外观主题」切换（浅色 / 深色 / 跟随系统）。
+ * 浅色块用 :root[data-theme='light']，深色块用 :root[data-theme='dark']；
+ * 缺少的一侧整段回退到内置 One，不会混色。
  * 打印使用 11pt 无衬线正文与 19 / 17 / 21 mm 页边距。
  */
 
-:root {
+:root[data-theme='light'] {
   --bg: #faf4f2;
   --bg-subtle: #f2e9e6;
   --bg-elevated: #fffdfc;
@@ -90,6 +92,17 @@
   --mk-callout-danger: #ff6188;
   --mk-callout-info: #78dce8;
   --mk-callout-success: #a9dc76;
+
+  --mk-print-font: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+    "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans", Arial, sans-serif;
+  --mk-print-font-size: 11pt;
+  --mk-print-line-height: 1.72;
+  --mk-print-accent: #a33a52;
+  --mk-print-muted: #555;
+  --mk-print-margin-top: 19mm;
+  --mk-print-margin-right: 17mm;
+  --mk-print-margin-bottom: 21mm;
+  --mk-print-margin-left: 17mm;
 }
 
 @page {
@@ -100,7 +113,7 @@
 /*
  * 语法高亮 token（--tok-*）：源码视图、编辑器代码块与导出共用。
  */
-:root {
+:root[data-theme='light'] {
   --tok-comment: #6f6f79;
   --tok-keyword: #b23a55;
   --tok-string: #3f7d28;

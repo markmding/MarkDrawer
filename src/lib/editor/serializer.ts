@@ -3,7 +3,6 @@ import type { Ctx } from '@milkdown/kit/ctx'
 import { nodesCtx, remarkStringifyOptionsCtx } from '@milkdown/kit/core'
 import { Fragment, type Node as ProseNode } from '@milkdown/kit/prose/model'
 import type { SerializerState } from '@milkdown/transformer'
-import { settings } from '../stores/settings.svelte'
 
 /**
  * Keeps editor-only placeholders out of the Markdown source.
@@ -60,28 +59,53 @@ export function patchParagraphSerialization(ctx: Ctx): void {
 }
 
 /**
- * Writes links as `[text](url)` instead of the `<url>` autolink shorthand.
+ * Writes every link as `[text](url)`, never as the `<url>` shorthand.
  *
- * A bare URL typed into the editor parses into a GFM autolink literal: a link
- * node whose text equals its href. `mdast-util-to-markdown` then prints it as
- * `<https://…>` (see its `formatLinkAsAutolink`), which polls the Markdown
- * source and surprises anyone who typed a plain URL. Turning off that shorthand
- * with `resourceLink: true` keeps the same link semantics but writes the
- * standard form, and it also normalises documents that already contain `<…>`.
+ * Bare URLs no longer reach the serializer as links at all — `plain-url.ts`
+ * demotes GFM autolink literals back to text on parse, so a note that mentions
+ * `https://…` is saved unchanged. What is left are links the user wrote as
+ * `[text](url)`, links written as `<url>`, and the product of 编辑 ▸ 转换网址为
+ * MD 链接. Those all round-trip as `[text](url)`: `resourceLink: false` would
+ * turn every text-equals-href link back into `<url>`, which silently undid the
+ * conversion (and is what ADR-069 had to warn about). One consequence is that a
+ * hand-written `<url>` becomes `[url](url)` the next time that note is saved —
+ * same link, normalised form.
  *
  * Must run inside `editor.config()`, i.e. before InitReady reads the slice.
- */
-/**
- * Controls how bare URLs serialize: `[text](url)` vs the `<url>` autolink
- * shorthand.
- *
- * Driven by the `autolinkUrls` setting: on → `resourceLink: true` (write the
- * standard `[text](url)` form for autolinked URLs); off → `resourceLink: false`
- * (keep the autolink shorthand). Must run inside `editor.config()`.
  */
 export function patchLinkSerialization(ctx: Ctx): void {
   ctx.update(remarkStringifyOptionsCtx, (options) => ({
     ...options,
-    resourceLink: settings.value.autolinkUrls
+    resourceLink: true
   }))
+}
+
+/**
+ * Keeps the three-state task marker `[~]` literal in the Markdown.
+ *
+ * `mdast-util-to-markdown` escapes `[` and `~` in ordinary text, so the
+ * `[~] ` that the task-list serializer writes into a paragraph came back as
+ * `\[\~] ` — valid Markdown, but other renderers then show a literal marker
+ * instead of a doing state, and the source file is rewritten for no reason.
+ * Only that exact escaped sequence is restored; every other escaping decision
+ * stays with the serializer. Must run inside `editor.config()`.
+ */
+export function patchTaskMarkerSerialization(ctx: Ctx): void {
+  ctx.update(remarkStringifyOptionsCtx, (options) => {
+    const handlers = options.handlers ?? {}
+    const base = handlers.text as
+      | ((node: unknown, parent: unknown, state: unknown, info: unknown) => string)
+      | undefined
+    if (!base) return options
+    return {
+      ...options,
+      handlers: {
+        ...handlers,
+        text: (node: unknown, parent: unknown, state: unknown, info: unknown) =>
+          // Only the marker that starts the paragraph text is restored; a
+          // literal `\[~` the user typed elsewhere keeps its escaping.
+          base(node, parent, state, info).replace(/^\\\[(?:\\~|~)]/, '[~]')
+      }
+    }
+  })
 }

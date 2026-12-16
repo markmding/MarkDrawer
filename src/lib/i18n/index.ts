@@ -1,4 +1,5 @@
 // MARK#EZVE.COM
+import { localizeBackendError, reasonText } from '../errors'
 import { settings, type Language } from '../stores/settings.svelte'
 import { en } from './en'
 import { zhCN, type MessageKey } from './zh-CN'
@@ -43,4 +44,26 @@ export function t(key: MessageKey, vars?: Record<string, string | number>): stri
 /** Whether the interface is currently in English. */
 export function isEnglish(): boolean {
   return currentLocale() === 'en'
+}
+
+/**
+ * Localizes anything the backend rejected.
+ *
+ * `[mk:<code>] <detail>` resolves through `errors.<code>`, with `{detail}`
+ * replaced by the payload. A code the table does not know falls back to the
+ * payload (then to the code), so an error added on the Rust side degrades to
+ * readable data instead of printing a marker. Everything without the prefix —
+ * a frontend `Error`, or `CONFLICT:<stamp>` — is returned unchanged.
+ *
+ * Reads the language through `currentLocale()`, so a template that calls this
+ * re-renders when the interface language changes (a stored raw error would
+ * otherwise keep the language it was caught in).
+ */
+export function errorMessage(reason: unknown): string {
+  const localized = localizeBackendError(reason, (code) => {
+    const table = currentLocale() === 'en' ? en : zhCN
+    const template: unknown = table[`errors.${code}` as MessageKey]
+    return typeof template === 'string' ? template : undefined
+  })
+  return localized ?? reasonText(reason)
 }

@@ -1,6 +1,6 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Mark Drawer",
+  "productName": "MarkDrawer",
   "version": "../package.json",
   "identifier": "com.ezve.markdrawer",
   "build": {
@@ -13,17 +13,19 @@
     "windows": [
       {
         "label": "main",
-        "title": "Mark Drawer 文屉",
+        "title": "MarkDrawer",
         "width": 1280,
         "height": 820,
         "minWidth": 900,
         "minHeight": 600,
         "center": true,
-        "decorations": false
+        "decorations": false,
+        "visible": false,
+        "backgroundColor": "#fafafa"
       }
     ],
     "security": {
-      "csp": null
+      "csp": "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; font-src 'self' data:; media-src 'self' data: blob: https:; connect-src 'self' ipc: http://ipc.localhost https://ipc.localhost ws://localhost:1420 http://localhost:1420; object-src 'none'; base-uri 'self'; frame-src 'self' about: blob: data:"
     }
   },
   "bundle": {
@@ -32,7 +34,7 @@
       "nsis"
     ],
     "category": "Productivity",
-    "shortDescription": "Mark Drawer 文屉 — a local-first Markdown drawer",
+    "shortDescription": "MarkDrawer — a local-first Markdown drawer",
     "fileAssociations": [
       {
         "ext": [

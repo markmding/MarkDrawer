@@ -26,7 +26,29 @@ const liveViews = new Set<VirtualBlockView>()
 const pendingObserve = new Set<VirtualBlockView>()
 const observers = new Map<Element | null, IntersectionObserver>()
 const scrollRootCache = new WeakMap<Element, Element | null>()
+/**
+ * Document positions for the live doc, built once per document version.
+ *
+ * A NodeView's own `getPos()` asks ProseMirror for `parent.posBeforeChild`,
+ * which scans every preceding sibling. Calling it for every block on every
+ * observer batch was O(blocks²) — 9000 plain blocks cost ~1.7 s of the first
+ * paint. One `descendants` pass is O(n) and keeps the same answer.
+ */
+const positionCache = new WeakMap<EditorView, { doc: ProseNode; positions: Map<ProseNode, number> }>()
 let observeScheduled = false
+
+function positionOf(view: EditorView, node: ProseNode): number | undefined {
+  let entry = positionCache.get(view)
+  if (!entry || entry.doc !== view.state.doc) {
+    const positions = new Map<ProseNode, number>()
+    view.state.doc.descendants((child, pos) => {
+      positions.set(child, pos)
+    })
+    entry = { doc: view.state.doc, positions }
+    positionCache.set(view, entry)
+  }
+  return entry.positions.get(node)
+}
 
 /**
  * The editor scrolls inside its own pane, and IntersectionObserver clips the
@@ -120,7 +142,6 @@ class VirtualBlockView implements NodeView {
 
   private node: ProseNode
   private view: EditorView
-  private getPos: () => number | undefined
   private virtual: boolean
   private detached = false
   private fragment: DocumentFragment | null = null
@@ -130,14 +151,9 @@ class VirtualBlockView implements NodeView {
   private observerRoot: Element | null = null
   private observed = false
 
-  constructor(
-    node: ProseNode,
-    view: EditorView,
-    getPos: () => number | undefined
-  ) {
+  constructor(node: ProseNode, view: EditorView) {
     this.node = node
     this.view = view
-    this.getPos = getPos
 
     const doc = view.dom.ownerDocument ?? document
     const spec = node.type.spec.toDOM?.(node) ?? ['div', 0]
@@ -147,7 +163,10 @@ class VirtualBlockView implements NodeView {
     this.contentDOM = (rendered.contentDOM as HTMLElement | null) ?? undefined
 
     let topLevel = false
-    const pos = getPos()
+    // Cached positions instead of the NodeView's `getPos()`: that call walks
+    // every preceding sibling, and doing it once per block on first render was
+    // O(blocks²) — most of the remaining first-paint cost for a large note.
+    const pos = positionOf(view, node)
     if (typeof pos === 'number') {
       try {
         topLevel = view.state.doc.resolve(pos).depth === 0
@@ -330,15 +349,18 @@ class VirtualBlockView implements NodeView {
   }
 
   private selectionInside(): boolean {
-    const pos = this.getPos()
+    // The DOM selection is only readable through the view when the editor is
+    // focused; the cached position map covers every other case without the
+    // O(sibling-index) cost of `getPos()`.
+    const pos = positionOf(this.view, this.node)
     if (typeof pos !== 'number') return true
     const { from, to } = this.view.state.selection
     return from < pos + this.node.nodeSize && to > pos
   }
 }
 
-function create(node: ProseNode, view: EditorView, getPos: () => number | undefined): NodeView {
-  return new VirtualBlockView(node, view, getPos)
+function create(node: ProseNode, view: EditorView): NodeView {
+  return new VirtualBlockView(node, view)
 }
 
 /** Re-attaches every detached block, e.g. when 分块渲染 is turned off. */

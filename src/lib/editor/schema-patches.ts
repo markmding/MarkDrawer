@@ -2,6 +2,7 @@
 import { schemaTimerCtx } from '@milkdown/kit/core'
 import { addTimer } from '@milkdown/kit/utils'
 import { patchParagraphSerialization } from './serializer'
+import { patchPlainUrlLiterals } from './plain-url'
 import { patchTaskList, patchTaskListRendering } from './task-list'
 
 /**
@@ -24,6 +25,8 @@ export const nodeSchemaPatches = addTimer(
     patchParagraphSerialization(ctx)
     // Three-state task lists (`[~]`) plus the empty `[ ]` marker rescue.
     patchTaskList(ctx)
+    // Bare URLs stay text: only the Edit menu's conversion makes a link.
+    patchPlainUrlLiterals(ctx)
     // Runs after Crepe's own config so the wrapper can delegate to it.
     patchTaskListRendering(ctx)
     done()

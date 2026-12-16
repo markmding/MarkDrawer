@@ -5,10 +5,12 @@
  * selection ops and utilities. Pure, so the caller writes the result back via
  * `tabs.update` and marks the tab dirty.
  *
- * Line/case/selection operations act on the active tab's content plus, where
- * the rich editor reports it, the current selection range. When no selection is
- * available (source view, plain-text tab, or no editor mounted) they fall back
- * to the whole document or the first line, so they still do something useful.
+ * Line/case operations act on the active tab's content plus the caret/selection
+ * reported by the active editor. Line operations require a caret and are
+ * disabled in the menu when none is available; case operations act on the
+ * selected range, or on the caret's line when the selection is collapsed.
+ * Whole-document operations (whitespace / URL / line order) are explicit and
+ * labelled as such in the menu.
  */
 
 export interface OpRange {
@@ -101,7 +103,19 @@ export function reverseLines(text: string): string {
   return lines(text).reverse().join('\n')
 }
 
-// ---- Case operations (apply to the selected range, or the whole document) ---
+/**
+ * Character range of the line containing `pos`, excluding the trailing newline.
+ * Used by case operations when the selection is collapsed: they act on the
+ * caret's line instead of silently rewriting the whole document.
+ */
+export function lineRangeAt(text: string, pos: number): OpRange {
+  const at = Math.max(0, Math.min(pos, text.length))
+  const from = text.lastIndexOf('\n', Math.max(0, at - 1)) + 1
+  const newline = text.indexOf('\n', at)
+  return { from, to: newline < 0 ? text.length : newline }
+}
+
+// ---- Case operations (apply to the selected range, or the caret's line) ---
 
 function sliceForRange(text: string, range: OpRange | null): { before: string; mid: string; after: string } {
   if (!range) return { before: '', mid: text, after: '' }

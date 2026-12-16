@@ -22,6 +22,7 @@ import type {
   Encoding,
   SaveAttachmentResult,
   SearchHit,
+  SearchResponse,
   DrawerEntry,
   DrawerInfo,
   WriteOptions,
@@ -32,17 +33,17 @@ import type {
 export const DEMO_ROOT = 'mark-drawer://demo'
 
 const WELCOME = `---
-title: 欢迎使用 Mark Drawer 文屉
+title: 欢迎使用 MarkDrawer
 author: MARK#EZVE.COM
 tags: 入门, Markdown
 created: 2026-11-24
 ---
 
-# 欢迎使用 Mark Drawer 文屉
+# 欢迎使用 MarkDrawer
 
 > 随文一屉 奇思几许。
 
-**文屉**是一个**本地优先**的 Markdown 编辑器：文件保存在你自己的文件夹里，使用标准 Markdown 存储。
+**MarkDrawer** 是一个**本地优先**的 Markdown 编辑器：文件保存在你自己的文件夹里，使用标准 Markdown 存储。
 
 ## 快速上手
 
@@ -166,7 +167,7 @@ function createState(): MockState {
   }
   return {
     root: DEMO_ROOT,
-    name: 'Mark Drawer Demo',
+    name: 'MarkDrawer Demo',
     files,
     mtimes,
     meta,
@@ -227,7 +228,9 @@ function buildTree(snapshot: MockState): DrawerEntry[] {
 
 function getFile(path: string): string {
   const content = state.files.get(path)
-  if (content === undefined) throw new Error(`演示库中不存在文件：${path}`)
+  // Same marker the Rust side sends, so the browser demo reads in the selected
+  // language too and `errorMessage` needs no demo-only branch (E41).
+  if (content === undefined) throw new Error(`[mk:file_missing] ${path}`)
   return content
 }
 
@@ -296,7 +299,8 @@ export const mock = {
       mtime: state.mtimes.get(path) ?? Date.now(),
       encoding: docMeta.encoding,
       eol: docMeta.eol,
-      bom: docMeta.bom
+      bom: docMeta.bom,
+      lossy: false
     }
   },
 
@@ -367,7 +371,7 @@ export const mock = {
     return items.sort((a, b) => a.name.localeCompare(b.name))
   },
 
-  search(query: string): SearchHit[] {
+  search(query: string): SearchResponse {
     const needle = query.toLowerCase()
     const hits: SearchHit[] = []
     for (const [path, content] of state.files) {
@@ -380,10 +384,13 @@ export const mock = {
         path,
         title,
         snippet: content.slice(start, index + needle.length + 80).replace(/\n/g, ' '),
-        score: 1
+        score: 1,
+        matchKind: 'content',
+        offset: index < 0 ? 0 : index,
+        matchText: index < 0 ? '' : content.slice(index, index + needle.length)
       })
     }
-    return hits
+    return { hits, degraded: false }
   },
 
   /** Dev-only helper used by Settings/automation to exercise the conflict banner. */

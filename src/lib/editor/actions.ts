@@ -29,6 +29,15 @@ export function setEditorActionHandler(next: Handler | null): void {
   handler = next
 }
 
+/**
+ * Clears the handler only when it is still `next`. Panes install and release on
+ * activation; without the identity check a pane that is shutting down could
+ * wipe the handler the newly active pane just installed.
+ */
+export function releaseEditorActionHandler(next: Handler | null): void {
+  if (handler === next) handler = null
+}
+
 /** Returns false when no Markdown editor is mounted. */
 export function runEditorAction(action: EditorAction): boolean {
   return handler ? handler(action) : false

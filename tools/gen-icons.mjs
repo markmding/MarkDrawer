@@ -1,6 +1,7 @@
 // Generates placeholder app icons without any image dependency.
 // Output: src-tauri/icons/*.png + icon.ico (PNG-compressed ICO entries).
-// Replace with real brand assets later: `npx tauri icon path/to/logo.png`.
+// Shipping icons come from `docs/MarkDrawer-icon.png` via
+// `npx tauri icon docs/MarkDrawer-icon.png`; this script is only a fallback.
 import { deflateSync } from 'node:zlib'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'

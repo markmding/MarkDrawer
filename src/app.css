@@ -54,6 +54,16 @@
   --tok-invalid: #e45649;
   --tok-heading: #4078f2;
   --tok-link: #0184bc;
+  /* Tab mode/type underlines: preview stays unmarked, 源码 and each source
+     family get their own hue (see .tab[data-accent] in app.css). */
+  --tab-source: #0184bc;
+  --tab-code: #a626a4;
+  --tab-data: #986801;
+  --tab-shell: #2f7a34;
+  --tab-style: #c2185b;
+  --tab-text: #85888f;
+  /* Origin mark: only a standalone file shows it, as a soft corner triangle. */
+  --tab-origin-file: #b7c0cc;
   --radius: 8px;
   --sidebar-width: 268px;
   --editor-font-size: 16px;
@@ -112,6 +122,13 @@
   --tok-invalid: #e06c75;
   --tok-heading: #61afef;
   --tok-link: #56b6c2;
+  --tab-source: #56b6c2;
+  --tab-code: #c678dd;
+  --tab-data: #e5c07b;
+  --tab-shell: #98c379;
+  --tab-style: #e06c9f;
+  --tab-text: #767d8b;
+  --tab-origin-file: #5b6474;
   color-scheme: dark;
 }
 
@@ -146,6 +163,38 @@ body {
   background: var(--bg);
   overflow: hidden;
   -webkit-font-smoothing: antialiased;
+}
+
+/* Last-resort screen when the app shell itself fails to mount (main.ts). */
+.boot-error {
+  height: 100%;
+  overflow: auto;
+  padding: 32px;
+  background: var(--bg);
+  color: var(--text);
+}
+
+.boot-error h1 {
+  margin: 0 0 8px;
+  font-size: 18px;
+}
+
+.boot-error p {
+  margin: 0 0 16px;
+  color: var(--text-muted);
+}
+
+.boot-error pre {
+  margin: 0;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-subtle);
+  font-family: var(--mono);
+  font-size: 12px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  user-select: text;
 }
 
 button {
@@ -213,16 +262,12 @@ textarea:focus {
 }
 
 .app-mark {
-  display: grid;
-  place-items: center;
+  display: block;
   width: 22px;
   height: 22px;
   margin: 0 6px 0 2px;
-  border-radius: 6px;
-  background: var(--accent);
-  color: var(--accent-text);
-  font-size: 13px;
-  font-weight: 800;
+  border-radius: 5px;
+  object-fit: contain;
   -webkit-app-region: no-drag;
 }
 
@@ -259,7 +304,7 @@ textarea:focus {
   top: calc(100% - 2px);
   left: 0;
   min-width: 216px;
-  padding: 4px;
+  padding: var(--menu-pad);
   background: var(--bg-elevated);
   border: 1px solid var(--border-strong);
   border-radius: 8px;
@@ -267,12 +312,30 @@ textarea:focus {
   z-index: 200;
 }
 
+/*
+ * One row grid per popup: check gutter · label (stretch) · trailing column.
+ *
+ * The metrics are shared with `.menu-sub` so a flyout's first row lines up with
+ * the parent row it opened from, and so every label in a popup starts on the
+ * same column — including group rows, which reserve the check gutter even
+ * though they can never be checked (`AGENTS.md` menu rules).
+ */
+.menu-pop,
+.menu-sub {
+  --menu-pad: 4px;
+  --menu-row-pad-y: 6px;
+  --menu-row-pad-x: 8px;
+  --menu-gap: 8px;
+  --menu-check-w: 12px;
+  --menu-trail-w: 14px;
+}
+
 .menu-item {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: var(--menu-gap);
   width: 100%;
-  padding: 6px 8px;
+  padding: var(--menu-row-pad-y) var(--menu-row-pad-x);
   border-radius: 5px;
   font-size: 13px;
   text-align: left;
@@ -280,12 +343,20 @@ textarea:focus {
   white-space: nowrap;
 }
 
-.menu-item:hover:not(:disabled) {
+.menu-item:hover:not(:disabled),
+.menu-item:focus-visible {
   background: var(--accent-soft);
 }
 
+/* Keyboard focus has to be visible while the arrow keys walk the popup; the
+   background alone is too close to the hover tint on light themes. */
+.menu-item:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
 .menu-check {
-  width: 12px;
+  width: var(--menu-check-w);
   flex: none;
   color: var(--accent);
   font-size: 12px;
@@ -305,6 +376,52 @@ textarea:focus {
   height: 1px;
   margin: 4px 6px;
   background: var(--border);
+}
+
+.menu-group {
+  position: relative;
+  cursor: default;
+}
+
+.menu-group.disabled {
+  opacity: 0.45;
+  pointer-events: none;
+}
+
+.menu-arrow {
+  width: var(--menu-trail-w);
+  flex: none;
+  text-align: center;
+  color: var(--text-faint);
+  font-size: 16px;
+  line-height: 1;
+}
+
+.menu-sub {
+  display: none;
+  position: absolute;
+  left: calc(100% - 2px);
+  top: calc(-1 * var(--menu-pad));
+  min-width: 220px;
+  max-height: 320px;
+  overflow-y: auto;
+  padding: var(--menu-pad);
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  box-shadow: var(--shadow);
+  z-index: 210;
+}
+
+/*
+ * A flyout opens on hover (mouse) or through `.open` (keyboard). It cannot be
+ * `:focus-within`: closing a flyout with ArrowLeft leaves focus on the parent
+ * group row, which is still inside the flyout's own group, so the submenu would
+ * pop straight back open.
+ */
+.menu-group:hover > .menu-sub,
+.menu-group.open > .menu-sub {
+  display: block;
 }
 
 .menubar-spacer {
@@ -356,6 +473,11 @@ textarea:focus {
 .icon-btn:hover:not(:disabled) {
   background: var(--bg-hover);
   color: var(--text);
+}
+
+.icon-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
 }
 
 .icon-btn.active {
@@ -425,6 +547,11 @@ textarea:focus {
 .sidebar-title {
   flex: 1;
   min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+  font-family: inherit;
   font-weight: 600;
   font-size: 12px;
   text-transform: uppercase;
@@ -433,15 +560,95 @@ textarea:focus {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  /* Double-click is a shortcut back to the top of the tree, so the label must
+     not turn into a text selection on the first click. */
+  cursor: pointer;
+  user-select: none;
 }
 
 .sidebar-search {
   padding: 0 10px 8px;
 }
 
+.search-box {
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+}
+
+.search-field {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+}
+
 .sidebar-search input {
   width: 100%;
   background: var(--bg);
+  /* Room for the clear button so long queries never slide under it. */
+  padding-right: 28px;
+}
+
+/* The native cancel glyph is a ~10 px target in WebView2; hide it and use the
+   button below, which is large enough to hit without aiming. */
+.sidebar-search input::-webkit-search-cancel-button,
+.sidebar-search input::-webkit-search-decoration {
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.search-clear {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 1;
+}
+
+.search-clear:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.search-next {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 0 6px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  background: var(--bg);
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 1;
+}
+
+.search-next:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.search-next:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.search-next-count {
+  font-variant-numeric: tabular-nums;
 }
 
 .file-tree {
@@ -451,12 +658,38 @@ textarea:focus {
 }
 
 .search-section-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   padding: 10px 8px 4px;
   font-size: 10px;
   font-weight: 600;
   letter-spacing: 0.06em;
   text-transform: uppercase;
   color: var(--text-faint);
+}
+
+/* Fixed size on purpose: the old "· 搜索中…" text changed the heading width on
+   every keystroke, which read as the sidebar flashing. */
+.search-spinner {
+  width: 10px;
+  height: 10px;
+  border: 1.5px solid var(--border-strong);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: search-spin 0.7s linear infinite;
+  flex: none;
+}
+
+@keyframes search-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Previous results stay visible (dimmed) until the new query resolves. */
+.search-hit.stale {
+  opacity: 0.55;
 }
 
 .search-hit {
@@ -474,6 +707,12 @@ textarea:focus {
   background: var(--bg-hover);
 }
 
+/* The hit the “next match” button landed on, so repeated clicks show progress. */
+.search-hit.current {
+  background: var(--accent-soft);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
 .search-hit-title {
   font-size: 12px;
   font-weight: 600;
@@ -487,6 +726,22 @@ textarea:focus {
   white-space: nowrap;
   font-size: 10px;
   color: var(--text-faint);
+}
+
+.match-kind {
+  display: inline-block;
+  margin-right: 4px;
+  padding: 0 4px;
+  border-radius: 3px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+}
+
+.search-hit-snippet mark {
+  background: color-mix(in srgb, var(--warning) 40%, transparent);
+  color: inherit;
+  border-radius: 2px;
 }
 
 .search-hit-snippet {
@@ -516,10 +771,25 @@ textarea:focus {
   background: var(--bg-hover);
 }
 
+/*
+ * The tree is a single tab stop with arrow-key navigation, so the focused row
+ * has to say which one it is: the hover tint is not enough on a light palette
+ * and the browser default is a 1 px dotted line here.
+ */
+.tree-row:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+
 .tree-row.selected {
   background: var(--accent-soft);
   color: var(--accent);
   font-weight: 550;
+}
+
+/* Keep the glyph in the row's accent colour instead of the muted default. */
+.tree-row.selected .tree-icon {
+  color: inherit;
 }
 
 .tree-row.drag-over {
@@ -547,10 +817,11 @@ textarea:focus {
 
 .tree-icon {
   flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   width: 16px;
-  text-align: center;
-  font-size: 12px;
-  opacity: 0.85;
+  color: var(--text-muted);
 }
 
 .tree-label {
@@ -564,7 +835,12 @@ textarea:focus {
   gap: 2px;
 }
 
-.tree-row:hover .tree-actions {
+/*
+ * Row actions are hover-only for the mouse, but a keyboard user reaches them by
+ * tabbing off the row: `:focus-within` keeps them on screen for that walk.
+ */
+.tree-row:hover .tree-actions,
+.tree-row:focus-within .tree-actions {
   display: flex;
 }
 
@@ -645,6 +921,7 @@ textarea:focus {
 }
 
 .tab {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 6px;
@@ -654,6 +931,74 @@ textarea:focus {
   font-size: 13px;
   white-space: nowrap;
   max-width: 220px;
+}
+
+/*
+ * Mode/type marker: a 2 px underline under the tab. Preview stays quiet; a
+ * Markdown 源码 tab is sky blue, and text tabs use a colour per family so a
+ * JSON payload, a script and a plain text file are distinguishable at a glance.
+ */
+.tab::after {
+  content: '';
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: 0;
+  height: 2px;
+  border-radius: 2px 2px 0 0;
+  background: var(--tab-accent, transparent);
+  opacity: 0.7;
+}
+
+.tab[data-accent='markdown-source'] {
+  --tab-accent: var(--tab-source);
+}
+
+.tab[data-accent='code'] {
+  --tab-accent: var(--tab-code);
+}
+
+.tab[data-accent='data'] {
+  --tab-accent: var(--tab-data);
+}
+
+.tab[data-accent='shell'] {
+  --tab-accent: var(--tab-shell);
+}
+
+.tab[data-accent='style'] {
+  --tab-accent: var(--tab-style);
+}
+
+.tab[data-accent='text'] {
+  --tab-accent: var(--tab-text);
+}
+
+/*
+ * Origin: only a file opened on its own carries a mark — a soft triangle in the
+ * bottom-left corner. Files inside the open drawer are the normal case and stay
+ * unmarked (0.10.10 gave every tab a 3 px spine, which made the bar noisy). The
+ * bottom underline keeps its own meaning (view/type) and is not used here.
+ */
+.tab[data-origin='file']::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 6px;
+  height: 6px;
+  background: var(--tab-origin-file);
+  opacity: 0.55;
+  clip-path: polygon(0 0, 0 100%, 100% 100%);
+}
+
+/* 分栏 edits Markdown on both surfaces: a two-colour underline says so. */
+.tab[data-mode='split']::after {
+  background: linear-gradient(90deg, var(--tab-source), var(--tab-code));
+}
+
+.tab.active::after {
+  opacity: 1;
 }
 
 .tab:hover {
@@ -667,6 +1012,18 @@ textarea:focus {
   box-shadow: inset 0 2px 0 var(--accent);
 }
 
+/*
+ * The tab is a keyboard stop point: Escape in the editor hands focus here, and
+ * Tab continues from it. Without this the ring was the browser's 1 px default,
+ * which is nearly invisible against the titlebar. `-2px` keeps it inside the
+ * tab's own box so taking focus cannot change the titlebar height.
+ */
+.tab:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+  color: var(--text);
+}
+
 .tab-title {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -677,6 +1034,22 @@ textarea:focus {
   height: 7px;
   border-radius: 50%;
   background: var(--accent);
+  flex: none;
+}
+
+/* A tab whose file moved on disk (or vanished) keeps a marker even while the
+   conflict banner is only shown for the active tab. */
+.tab-conflict {
+  display: grid;
+  place-items: center;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: var(--warning);
+  color: var(--bg-elevated);
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
   flex: none;
 }
 
@@ -730,6 +1103,7 @@ textarea:focus {
 /* ---------- Find bar (in-document search) ---------- */
 
 .find-bar {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 6px;
@@ -744,21 +1118,73 @@ textarea:focus {
   gap: 6px;
 }
 
-.find-input {
-  flex: 1;
+/*
+ * The field owns the input so the history toggle can sit inside it: the toggle
+ * belongs to that one box, and placing it in the row would read as a control of
+ * the whole bar.
+ */
+.find-field {
+  position: relative;
+  display: flex;
+  flex: 1 1 auto;
   min-width: 0;
   max-width: 380px;
+}
+
+.find-input {
+  width: 100%;
+  min-width: 0;
   height: 28px;
-  padding: 0 9px;
+  /*
+   * Right padding leaves room for the hit counter and the history toggle inside
+   * the field. The padding is fixed even while the counter is empty: sizing it
+   * to the text would reflow the box as the number grows and move the buttons.
+   */
+  padding: 0 78px 0 9px;
   font-size: 13px;
 }
 
+.find-history-toggle {
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  width: 26px;
+  height: 26px;
+  border-radius: 5px;
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.find-history-toggle:hover,
+.find-history-toggle.active {
+  color: var(--accent);
+}
+
+.find-history-toggle:hover {
+  background: var(--bg-hover);
+}
+
+/*
+ * The hit counter lives *inside* the field, between the text and the history
+ * toggle (0.20.1). As a flex sibling it reserved a 46 px empty column, so the
+ * gap to the buttons read as a hole rather than as a labelled slot — measured
+ * 58 px from the replace box to 替换 in 0.20.0.
+ */
 .find-count {
+  position: absolute;
+  top: 0;
+  right: 29px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  height: 28px;
   min-width: 46px;
+  padding-right: 3px;
   color: var(--text-muted);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
-  text-align: right;
+  /* A click belongs to the input underneath, like the empty space it replaces. */
+  pointer-events: none;
 }
 
 .find-nav {
@@ -772,8 +1198,142 @@ textarea:focus {
   letter-spacing: 0.02em;
 }
 
+/*
+ * The close button ends the panel, so it gets the same 28 px hit area as the
+ * navigation buttons and a red hover: the old × was a 13 px glyph with 8 px of
+ * side padding, which read as text rather than a control.
+ */
+.find-close {
+  width: 28px;
+  min-width: 28px;
+  height: 28px;
+  padding: 0;
+  margin-left: 2px;
+  font-size: 16px;
+  line-height: 1;
+}
+
+.find-close:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--danger) 16%, transparent);
+  color: var(--danger);
+}
+
+/*
+ * The replace buttons sit right after their own box, so both rows read as one
+ * left-aligned cluster. `margin-left: auto` used to push them to the panel's
+ * right edge and left a 486 px void between the input and the buttons on a
+ * 1280 px window (0.20.0).
+ */
+.find-actions {
+  display: flex;
+  gap: 6px;
+}
+
 .find-action {
   height: 28px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+
+/* ---------- Find history popover ---------- */
+
+.find-history {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 12px;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  width: min(420px, calc(100% - 24px));
+  max-height: 320px;
+  overflow: auto;
+  padding: 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow);
+}
+
+.find-history-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 2px 2px 6px;
+}
+
+.find-history-title {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.find-history-empty {
+  margin: 4px 6px 8px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.find-history-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.find-history-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  border-radius: 6px;
+}
+
+.find-history-row:hover {
+  background: var(--bg-hover);
+}
+
+.find-history-text {
+  flex: 1;
+  min-width: 0;
+  padding: 5px 8px;
+  overflow: hidden;
+  font-size: 12.5px;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.find-history-pin,
+.find-history-remove {
+  width: 26px;
+  min-width: 26px;
+  height: 26px;
+  padding: 0;
+  font-size: 12px;
+}
+
+.find-history-pin.active {
+  color: var(--warning);
+}
+
+.find-history-foot {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+}
+
+.find-history-draft {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  padding: 0 8px;
+  font-size: 12px;
+}
+
+.find-history-action {
+  height: 26px;
   padding: 0 10px;
   font-size: 12px;
 }
@@ -810,6 +1370,20 @@ textarea:focus {
   overflow: hidden;
 }
 
+/*
+ * One pane per open tab. Inactive panes stay mounted (keeping undo history,
+ * caret and scroll offset) but out of layout and paint.
+ */
+.editor-pane {
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.editor-pane.pane-hidden {
+  display: none;
+}
+
 /* ---------- Outline (TOC) ---------- */
 
 .outline {
@@ -839,10 +1413,12 @@ textarea:focus {
   text-transform: uppercase;
 }
 
-.outline-close {
+/* Folds the heading list to its shallowest level; closing the panel is the
+   tab bar's ≣ button, so this control never hides the panel itself. */
+.outline-fold {
   width: 22px;
   height: 22px;
-  font-size: 14px;
+  font-size: 11px;
   color: var(--text-muted);
 }
 
@@ -902,6 +1478,13 @@ textarea:focus {
   overflow-y: auto;
   scrollbar-gutter: stable;
   font-size: var(--editor-font-size);
+}
+
+/* Crepe's selection toolbar is mounted on <body>, outside the editor host.
+   The setting hides it without rebuilding the editor; formatting shortcuts and
+   the Format menu keep working. */
+body.mk-hide-selection-toolbar .milkdown-toolbar {
+  display: none !important;
 }
 
 /* Milkdown / Crepe alignment with the export theme */
@@ -1120,13 +1703,69 @@ textarea:focus {
 }
 
 /*
- * The rich editor stays mounted while 源码 is shown so switching back is
- * instant; `display: none` keeps it out of layout and paint.
+ * One surface per mode. Both keep their DOM (and undo history) mounted once
+ * they have been shown; only the inactive one is hidden.
  */
-.editor-stage > .source-hidden {
+.surface-layer {
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.surface-layer.hidden {
   display: none;
 }
 
+.rich-surface {
+  position: relative;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.surface-loading {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.surface-loading-overlay {
+  position: absolute;
+  inset: 0;
+  background: var(--bg);
+}
+
+/* Crepe failed to start: the document is still editable in 源码. */
+.surface-error {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 32px;
+  background: var(--bg);
+  color: var(--text);
+}
+
+.surface-error code {
+  max-width: 100%;
+  overflow: auto;
+  padding: 6px 8px;
+  border-radius: 6px;
+  background: var(--bg-subtle);
+  color: var(--text-muted);
+  font-family: var(--mono);
+  font-size: 12px;
+}
+
+/*
+ * The rich editor stays mounted while 源码 is shown so switching back is
+ * instant; the hidden layer above keeps it out of layout and paint.
+ */
 .editor-split {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -1205,15 +1844,11 @@ textarea:focus {
 }
 
 .welcome-mark {
-  display: grid;
-  place-items: center;
+  display: block;
   width: 52px;
   height: 52px;
   border-radius: 14px;
-  background: var(--accent);
-  color: var(--accent-text);
-  font-size: 26px;
-  font-weight: 800;
+  object-fit: contain;
   margin-bottom: 18px;
 }
 
@@ -1279,6 +1914,17 @@ kbd {
 
 .statusbar .spacer {
   flex: 1;
+}
+
+.status-mode {
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  padding: 1px 7px;
 }
 
 .status-dot {
@@ -1507,6 +2153,90 @@ kbd {
   border-bottom: none;
 }
 
+/* ---------- Settings groups (collapsible) ---------- */
+
+.modal-body.settings-body {
+  padding: 4px 18px 18px;
+}
+
+.settings-group {
+  border-bottom: 1px solid var(--border);
+}
+
+.settings-group:last-of-type {
+  border-bottom: none;
+}
+
+.settings-group > summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 0;
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--text);
+  cursor: pointer;
+  list-style: none;
+}
+
+.settings-group > summary::-webkit-details-marker {
+  display: none;
+}
+
+.settings-group > summary::before {
+  content: '▸';
+  font-size: 10px;
+  line-height: 1;
+  color: var(--text-faint);
+  transition: transform 0.15s ease;
+}
+
+.settings-group[open] > summary::before {
+  transform: rotate(90deg);
+}
+
+.settings-group > summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.settings-group-body {
+  padding: 2px 0 12px;
+}
+
+.settings-group-body .field {
+  margin-bottom: 12px;
+}
+
+.settings-group-body .field:last-child {
+  margin-bottom: 0;
+}
+
+.settings-subhead {
+  margin: 16px 0 4px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+}
+
+.settings-subhead:first-child {
+  margin-top: 2px;
+}
+
+.settings-field-inline {
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+  margin-top: 10px;
+}
+
+.settings-field-inline > input {
+  max-width: 110px;
+}
+
 .switch-row .switch-label {
   display: flex;
   flex-direction: column;
@@ -1547,16 +2277,6 @@ kbd {
 
 .switch.on::after {
   transform: translateX(16px);
-}
-
-.range-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.range-row input[type='number'] {
-  width: 84px;
 }
 
 .segmented {

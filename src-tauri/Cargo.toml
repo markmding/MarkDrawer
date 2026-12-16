@@ -1,8 +1,9 @@
 [package]
 name = "mark-drawer"
-version = "0.7.3"
-description = "Mark Drawer 文屉 — a local-first Markdown drawer"
+version = "0.23.1"
+description = "MarkDrawer — a local-first Markdown drawer"
 authors = ["MARK <MARK#EZVE.COM>"]
+license = "MIT"
 edition = "2021"
 rust-version = "1.77.2"
 
@@ -14,7 +15,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = [] }
+tauri = { version = "2", features = ["tray-icon"] }
 tauri-plugin-dialog = "2"
 tauri-plugin-single-instance = "2"
 serde = { version = "1", features = ["derive"] }
@@ -25,6 +26,22 @@ base64 = "0.22"
 tantivy = "0.22"
 thiserror = "2"
 encoding_rs = "0.8"
+# CJK-aware auto-detection (GBK/Big5/Shift_JIS/EUC-JP/EUC-KR). Disabling the
+# default `multithreading` feature keeps rayon out of the dependency graph;
+# detection runs on one file at a time anyway.
+chardetng = { version = "1", default-features = false }
+
+[target.'cfg(windows)'.dependencies]
+winreg = "0.56"
+# Printer enumeration for the print dialog. The same `windows` version is
+# already in the graph through WebView2/Tauri, so this adds no new build cost.
+windows = { version = "0.62", features = [
+  "Win32_Foundation",
+  "Win32_Graphics_Printing",
+] }
+# WebView2 print/PrintToPdfStream bindings. Pinned to the version Tauri 2 uses
+# so the COM types stay identical.
+webview2-com = "0.39"
 
 [profile.release]
 panic = "abort"

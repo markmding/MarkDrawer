@@ -1,12 +1,14 @@
 /*
  * Nord — Snow Storm（浅色）/ Polar Night（深色）
  *
- * Mark Drawer 主题文件：同时作用于应用界面、编辑器和导出文档。
+ * MarkDrawer 主题文件：同时作用于应用界面、编辑器和导出文档。
  * 明暗变体由「外观主题」切换（浅色 / 深色 / 跟随系统）。
+ * 浅色块用 :root[data-theme='light']，深色块用 :root[data-theme='dark']；
+ * 缺少的一侧整段回退到内置 One，不会混色。
  * 打印偏宽松：11pt 无衬线正文与 22 / 20 / 24 mm 页边距。
  */
 
-:root {
+:root[data-theme='light'] {
   --bg: #eceff4;
   --bg-subtle: #e5e9f0;
   --bg-elevated: #f9fafb;
@@ -90,6 +92,17 @@
   --mk-callout-danger: #e09098;
   --mk-callout-info: #8fbcbb;
   --mk-callout-success: #a3be8c;
+
+  --mk-print-font: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+    "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans", Arial, sans-serif;
+  --mk-print-font-size: 11pt;
+  --mk-print-line-height: 1.75;
+  --mk-print-accent: #3f6b8a;
+  --mk-print-muted: #555;
+  --mk-print-margin-top: 22mm;
+  --mk-print-margin-right: 20mm;
+  --mk-print-margin-bottom: 24mm;
+  --mk-print-margin-left: 20mm;
 }
 
 @page {
@@ -100,7 +113,7 @@
 /*
  * 语法高亮 token（--tok-*）：源码视图、编辑器代码块与导出共用。
  */
-:root {
+:root[data-theme='light'] {
   --tok-comment: #636e84;
   --tok-keyword: #5e81ac;
   --tok-string: #4d7c4d;

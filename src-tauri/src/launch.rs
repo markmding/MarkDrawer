@@ -4,8 +4,8 @@ use std::path::{Path, PathBuf};
 
 /// Picks the document path out of a process command line.
 ///
-/// Windows launches associated files as `Mark Drawer.exe "C:\notes\a.md"`, and a
-/// manual `Mark Drawer.exe notes.md` may use a path relative to the caller's cwd.
+/// Windows launches associated files as `MarkDrawer.exe "C:\notes\a.md"`, and a
+/// manual `MarkDrawer.exe notes.md` may use a path relative to the caller's cwd.
 /// The first existing file wins; flags and missing paths are ignored.
 pub fn file_from_args<I, S>(args: I, cwd: Option<&Path>) -> Option<PathBuf>
 where
@@ -34,6 +34,22 @@ where
     None
 }
 
+/// True when the command line asks for 源码. Explorer's 「以源码模式打开」 verb
+/// launches `MarkDrawer.exe --source "%1"`; a plain open (double-click, CLI,
+/// drop) passes no flag and keeps the default 预览.
+pub fn source_requested<I, S>(args: I) -> bool
+where
+    I: IntoIterator<Item = S>,
+    S: Into<OsString>,
+{
+    args.into_iter().skip(1).any(|raw| {
+        let arg: OsString = raw.into();
+        arg.to_string_lossy()
+            .trim()
+            .eq_ignore_ascii_case("--source")
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -49,7 +65,7 @@ mod tests {
     fn picks_existing_file_after_exe() {
         let file = temp_file("mark-drawer-launch-absolute.md");
         let args = vec![
-            "Mark Drawer.exe".to_string(),
+            "MarkDrawer.exe".to_string(),
             file.to_string_lossy().to_string(),
         ];
         assert_eq!(file_from_args(args, None), Some(file.clone()));
@@ -61,7 +77,10 @@ mod tests {
         let dir = std::env::temp_dir();
         let file = dir.join("mark-drawer-launch-relative.md");
         fs::write(&file, "# test\n").unwrap();
-        let args = vec!["Mark Drawer.exe".to_string(), "mark-drawer-launch-relative.md".to_string()];
+        let args = vec![
+            "MarkDrawer.exe".to_string(),
+            "mark-drawer-launch-relative.md".to_string(),
+        ];
         assert_eq!(file_from_args(args, Some(&dir)), Some(file.clone()));
         let _ = fs::remove_file(file);
     }
@@ -69,7 +88,7 @@ mod tests {
     #[test]
     fn ignores_flags_and_missing_paths() {
         let args = vec![
-            "Mark Drawer.exe".to_string(),
+            "MarkDrawer.exe".to_string(),
             "--flag".to_string(),
             "definitely-not-here.md".to_string(),
         ];
@@ -79,8 +98,36 @@ mod tests {
     #[test]
     fn ignores_directories_and_exe_only() {
         let dir = std::env::temp_dir();
-        let args = vec!["Mark Drawer.exe".to_string(), dir.to_string_lossy().to_string()];
+        let args = vec![
+            "MarkDrawer.exe".to_string(),
+            dir.to_string_lossy().to_string(),
+        ];
         assert_eq!(file_from_args(args, None), None);
-        assert_eq!(file_from_args(vec!["Mark Drawer.exe".to_string()], None), None);
+        assert_eq!(
+            file_from_args(vec!["MarkDrawer.exe".to_string()], None),
+            None
+        );
+    }
+
+    #[test]
+    fn detects_the_source_verb_flag() {
+        assert!(source_requested(vec![
+            "MarkDrawer.exe".to_string(),
+            "--source".to_string(),
+            r"C:\notes\a.md".to_string()
+        ]));
+        assert!(source_requested(vec![
+            "MarkDrawer.exe".to_string(),
+            r"C:\notes\a.md".to_string(),
+            "--source".to_string()
+        ]));
+        assert!(!source_requested(vec![
+            "MarkDrawer.exe".to_string(),
+            r"C:\notes\a.md".to_string()
+        ]));
+        // Only the exe name (which may itself contain the word) is ignored.
+        assert!(!source_requested(vec![
+            r"C:\tools\--source\MarkDrawer.exe".to_string()
+        ]));
     }
 }

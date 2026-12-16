@@ -4,13 +4,12 @@
   import { isTauri, pickExportFile, pickExportFolder } from '../api/tauri'
   import { downloadBase64, downloadText } from '../export/download'
   import { buildHtmlExport } from '../export/html'
-  import { paginateHtml, printHtml } from '../export/pdf'
-  import { t } from '../i18n'
+  import { errorMessage, t } from '../i18n'
   import { settings } from '../stores/settings.svelte'
   import { themes } from '../stores/themes.svelte'
   import type { Tab } from '../stores/tabs.svelte'
-  import { drawer } from '../stores/drawer.svelte'
   import type { ExportFile, HtmlExportMode } from '../types'
+  import { modalFocus, holdDialogFocus } from '../ui/modal-focus'
 
   let {
     open,
@@ -18,31 +17,27 @@
     onclose
   }: { open: boolean; tab: Tab | undefined; onclose: () => void } = $props()
 
-  let format = $state<'html' | 'pdf' | 'md'>('html')
-  let htmlMode = $state<HtmlExportMode>('folder')
+  /** HTML is the only export format: PDF now lives in the print dialog. */
+  let htmlMode = $state<HtmlExportMode>('single')
   let theme = $state<'light' | 'dark'>('light')
-  let rangeMode = $state<'all' | 'range'>('all')
-  let from = $state(1)
-  let to = $state(1)
-  let pageStart = $state(1)
   let preview = $state('')
   let missing = $state<string[]>([])
-  let pageCount = $state(0)
-  let pageBusy = $state(false)
   let busy = $state(false)
+  /** Focus parks here while `busy` disables the button that started the export. */
+  let panelEl = $state<HTMLElement | null>(null)
   let message = $state<{ kind: 'info' | 'warning' | 'danger'; text: string } | null>(null)
 
-  const resolvedTheme = $derived(settings.value.theme === 'dark' ? 'dark' : 'light')
+  // `theme: 'system'` must seed the dialog with the mode the user actually
+  // sees, not with a stale stored value (`settings.resolvedTheme`).
+  const resolvedTheme = $derived(settings.resolvedTheme)
   $effect(() => {
     if (!open) return
     htmlMode = settings.value.defaultHtmlMode
-    pageStart = settings.value.defaultPageStart
-    rangeMode = settings.value.defaultPageRange
     theme = resolvedTheme
   })
 
   $effect(() => {
-    if (!open || !tab || format === 'md') return
+    if (!open || !tab) return
     const markdown = tab.content
     const title = tab.title
     const mode = theme
@@ -66,29 +61,16 @@
           if (result.missing.length) {
             message = {
               kind: 'warning',
-              text: t('export.missingWarning', { count: result.missing.length, list: result.missing.join('、') })
+              text: t('export.missingWarning', {
+                count: result.missing.length,
+                list: result.missing.join(t('common.listSeparator'))
+              })
             }
-          }
-          if (format === 'pdf') {
-            pageBusy = true
-            pageCount = 0
-            void paginateHtml(result.html)
-              .then((paginated) => {
-                if (!cancelled) pageCount = paginated.total
-              })
-              .catch(() => {
-                if (!cancelled) pageCount = 0
-              })
-              .finally(() => {
-                if (!cancelled) pageBusy = false
-              })
-          } else {
-            pageCount = 0
           }
         })
         .catch((error) => {
           if (!cancelled) {
-            message = { kind: 'danger', text: t('export.previewFailed', { error: String(error) }) }
+            message = { kind: 'danger', text: t('export.previewFailed', { error: errorMessage(error) }) }
           }
         })
     }, 250)
@@ -100,8 +82,12 @@
   })
 
   async function exportHtml(): Promise<void> {
-    if (!tab) return
+    // The button is disabled while busy, but a click can still land in the same
+    // frame as the state change; without this a double click writes the export
+    // twice (and opens two native save dialogs).
+    if (!tab || busy) return
     busy = true
+    holdDialogFocus(panelEl)
     message = null
     try {
       const result = await buildHtmlExport({
@@ -117,7 +103,10 @@
         missing = result.missing
         message = {
           kind: 'warning',
-          text: t('export.missingSkipped', { count: result.missing.length, list: result.missing.join('、') })
+          text: t('export.missingSkipped', {
+            count: result.missing.length,
+            list: result.missing.join(t('common.listSeparator'))
+          })
         }
       }
 
@@ -146,53 +135,17 @@
         message = { kind: 'info', text: t('export.doneFolderDownload') }
       }
     } catch (error) {
-      message = { kind: 'danger', text: t('export.failed', { error: String(error) }) }
+      message = { kind: 'danger', text: t('export.failed', { error: errorMessage(error) }) }
     } finally {
       busy = false
     }
   }
 
-  async function exportPdf(): Promise<void> {
-    if (!tab) return
-    busy = true
-    message = null
-    try {
-      if (rangeMode === 'range' && from > to) {
-        message = { kind: 'danger', text: t('export.rangeInvalid') }
-        return
-      }
-      const result = await buildHtmlExport({
-        root: tab.root,
-        markdown: tab.content,
-        title: tab.title,
-        mode: 'single',
-        theme,
-        renderDiagrams: settings.value.renderMermaid,
-        customCss: themes.customCss
-      })
-      const printed = await printHtml(result.html, {
-        pageStart,
-        range: { mode: rangeMode, from, to }
-      })
-      message = {
-        kind: 'info',
-        text: t('export.printChosen', { printed: printed.printed, total: printed.total })
-      }
-    } catch (error) {
-      message = { kind: 'danger', text: t('export.printFailed', { error: String(error) }) }
-    } finally {
-      busy = false
-    }
-  }
-
-  async function copyMarkdown(): Promise<void> {
-    if (!tab) return
-    try {
-      await navigator.clipboard.writeText(tab.content)
-      message = { kind: 'info', text: t('export.doneCopy') }
-    } catch (error) {
-      message = { kind: 'danger', text: t('export.copyFailed', { error: String(error) }) }
-    }
+  function close(): void {
+    // Closing while a write is in the air hides its result; the dialog is
+    // dismissible only at rest.
+    if (busy) return
+    onclose()
   }
 
   function browserWriteFiles(files: ExportFile[]): void {
@@ -218,12 +171,6 @@
     }
     return (ext && map[ext]) || 'application/octet-stream'
   }
-
-  function run(): void {
-    if (format === 'html') void exportHtml()
-    else if (format === 'pdf') void exportPdf()
-    else void copyMarkdown()
-  }
 </script>
 
 {#if open && tab}
@@ -231,135 +178,117 @@
     class="modal-backdrop"
     role="presentation"
     onclick={(event) => {
-      if (event.target === event.currentTarget) onclose()
+      if (event.target === event.currentTarget) close()
     }}
   >
-    <div class="modal wide" role="dialog" aria-modal="true" aria-label={t('export.title', { title: tab.title })} tabindex="-1">
+    <div
+      class="modal export-modal"
+      role="dialog"
+      aria-modal="true"
+      aria-label={t('export.title', { title: tab.title })}
+      tabindex="-1"
+      bind:this={panelEl}
+      use:modalFocus={{ onEscape: close }}
+    >
       <div class="modal-head">
         <h2>{t('export.title', { title: tab.title })}</h2>
-        <button class="icon-btn" title={t('common.close')} onclick={onclose}>×</button>
+        <button class="icon-btn" title={t('common.close')} onclick={close} disabled={busy}>×</button>
       </div>
 
-      <div class="modal-body">
-        <div class="form-grid" style="margin-bottom:14px">
-          <div class="field full">
-            <span class="field-label">{t('export.format')}</span>
+      <div class="modal-body export-body">
+        <div class="export-options">
+          <div class="field">
+            <span class="field-label">{t('export.packMode')}</span>
             <div class="segmented">
-              <button class:active={format === 'html'} onclick={() => (format = 'html')}>HTML</button>
-              <button class:active={format === 'pdf'} onclick={() => (format = 'pdf')}>PDF</button>
-              <button class:active={format === 'md'} onclick={() => (format = 'md')}>
-                Markdown
-              </button>
+              <button
+                class:active={htmlMode === 'single'}
+                onclick={() => (htmlMode = 'single')}>{t('export.single')}</button>
+              <button
+                class:active={htmlMode === 'folder'}
+                onclick={() => (htmlMode = 'folder')}>{t('export.folder')}</button>
             </div>
+            <span class="hint">
+              {htmlMode === 'folder' ? t('export.folderHint') : t('export.singleHint')}
+            </span>
           </div>
 
-          {#if format === 'html'}
-            <div class="field full">
-              <span class="field-label">{t('export.packMode')}</span>
-              <div class="segmented">
-                <button
-                  class:active={htmlMode === 'folder'}
-                  onclick={() => (htmlMode = 'folder')}>{t('export.folder')}</button>
-                <button
-                  class:active={htmlMode === 'single'}
-                  onclick={() => (htmlMode = 'single')}>{t('export.single')}</button>
-              </div>
-              <span class="hint">
-                {htmlMode === 'folder' ? t('export.folderHint') : t('export.singleHint')}
-              </span>
+          <div class="field">
+            <label for="export-theme">{t('export.theme')}</label>
+            <select id="export-theme" bind:value={theme}>
+              <option value="light">{t('export.light')}</option>
+              <option value="dark">{t('export.dark')}</option>
+            </select>
+          </div>
+
+          {#if missing.length}
+            <div class="alert warning">
+              {t('export.missing', { list: missing.join(t('common.listSeparator')) })}
             </div>
-            <div class="field">
-              <label for="export-theme">{t('export.theme')}</label>
-              <select id="export-theme" bind:value={theme}>
-                <option value="light">{t('export.light')}</option>
-                <option value="dark">{t('export.dark')}</option>
-              </select>
-            </div>
-          {:else if format === 'pdf'}
-            <div class="field">
-              <label for="page-start">{t('export.pageStart')}</label>
-              <input id="page-start" type="number" min="1" bind:value={pageStart} />
-            </div>
-            <div class="field">
-              <span class="field-label">{t('export.range')}</span>
-              <div class="segmented">
-                <button
-                  class:active={rangeMode === 'all'}
-                  onclick={() => (rangeMode = 'all')}>{t('export.whole')}</button>
-                <button
-                  class:active={rangeMode === 'range'}
-                  onclick={() => (rangeMode = 'range')}>{t('export.custom')}</button>
-              </div>
-            </div>
-            {#if rangeMode === 'range'}
-              <div class="field full">
-                <span class="field-label">{t('export.rangeLabel')}</span>
-                <div class="range-row">
-                  <input type="number" min="1" bind:value={from} aria-label={t('export.startPage')} />
-                  <span class="muted">{t('export.to')}</span>
-                  <input type="number" min="1" bind:value={to} aria-label={t('export.endPage')} />
-                </div>
-              </div>
-            {/if}
-            <div class="field full">
-              <span class="hint">
-                {#if pageBusy}
-                  {t('export.calculating')}
-                {:else if pageCount > 0}
-                  {t('export.pageCount', { count: pageCount, start: pageStart })}
-                {:else}
-                  {t('export.pageHint')}
-                {/if}
-              </span>
-            </div>
-          {:else}
-            <div class="field full">
-              <span class="hint">
-                {t('export.copyHint')}
-              </span>
-            </div>
+          {/if}
+
+          {#if message}
+            <div class="alert {message.kind}">{message.text}</div>
           {/if}
         </div>
 
-        {#if message}
-          <div class="alert {message.kind}" style="margin-bottom:12px">{message.text}</div>
-        {/if}
-
-        {#if missing.length}
-          <div class="alert warning" style="margin-bottom:12px">
-            {t('export.missing', { list: missing.join('、') })}
-          </div>
-        {/if}
-
-        {#if format !== 'md'}
-          <div class="field">
-            <span class="field-label">{t('export.preview')}</span>
-            <iframe
-              class="preview-frame"
-              title={t('export.preview')}
-              sandbox="allow-same-origin"
-              srcdoc={preview}
-            ></iframe>
-          </div>
-        {/if}
+        <div class="export-preview">
+          <iframe
+            class="preview-frame"
+            title={t('export.preview')}
+            sandbox="allow-same-origin"
+            srcdoc={preview}
+          ></iframe>
+        </div>
       </div>
 
       <div class="modal-foot">
-        <span class="faint" style="font-size:11px">
-          {t('export.footnote')}
-        </span>
+        <span class="faint" style="font-size:11px">{t('export.footnote')}</span>
         <span class="spacer"></span>
-        <button class="button" onclick={onclose}>{t('export.cancel')}</button>
-        <button class="button primary" onclick={run} disabled={busy}>
-          {busy
-            ? t('export.processing')
-            : format === 'html'
-              ? t('export.exportHtml')
-              : format === 'pdf'
-                ? t('export.printPdf')
-                : t('export.copyMd')}
+        <button class="button" onclick={close} disabled={busy}>{t('common.cancel')}</button>
+        <button class="button primary" onclick={() => void exportHtml()} disabled={busy}>
+          {busy ? t('export.processing') : t('export.exportHtml')}
         </button>
       </div>
     </div>
   </div>
 {/if}
+
+<style>
+  .export-modal {
+    width: min(1100px, 100%);
+  }
+
+  /*
+   * Options are a narrow fixed column so the preview gets the space: a long
+   * note previews like a real page instead of a 300 px sliver.
+   */
+  .export-body {
+    display: grid;
+    grid-template-columns: 272px minmax(0, 1fr);
+    gap: 18px;
+    align-items: start;
+  }
+
+  .export-options {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    min-width: 0;
+  }
+
+  .export-preview {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  .export-body .preview-frame {
+    height: min(66vh, 640px);
+  }
+
+  @media (max-width: 820px) {
+    .export-body {
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
+</style>

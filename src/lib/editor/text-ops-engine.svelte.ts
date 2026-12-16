@@ -1,6 +1,7 @@
 // MARK#EZVE.COM
 import type { FindSurface } from './find-core'
 import { splitFrontmatter } from '../markdown/frontmatter'
+import type { OpRange } from './text-ops'
 
 /**
  * A text-ops surface: the active editor exposes its whole document as text and
@@ -16,18 +17,44 @@ export interface TextOpsEngine {
   getText(): string
   /** Rewrites the document. */
   setText(replacement: string): void
+  /**
+   * Caret / selection in whole-document text coordinates (the same space as
+   * `getText`). Collapsed selections are returned too, so line ops know which
+   * line the caret is on. `null` means the surface cannot report it.
+   */
+  getSelection(): OpRange | null
+}
 
+/** Selection range of the registered surface, in full-document coordinates. */
+export function activeTextSelection(): OpRange | null {
+  return engine?.getSelection() ?? null
+}
+
+/** Whole-document text of the registered surface (used to locate search hits). */
+export function activeText(): string {
+  return engine?.getText() ?? ''
 }
 
 let engine: TextOpsEngine | null = null
 
+/**
+ * Reactive caret availability, used to disable caret-dependent menu items.
+ * We deliberately do NOT call `getSelection()` here: the rich editor obtains
+ * exact Markdown offsets by serializing a transaction copy with a marker,
+ * which is too expensive to run on every selection change. A registered text
+ * ops surface is the reliable, cheap signal that a caret exists.
+ */
+export const caretState = $state({ available: false })
+
 export function registerTextOpsEngine(next: TextOpsEngine): void {
   engine = next
+  caretState.available = true
 }
 
 export function unregisterTextOpsEngine(current: TextOpsEngine): void {
   if (engine !== current) return
   engine = null
+  caretState.available = false
 }
 
 /** Applies a whole-document transformation to the active surface. */
@@ -69,7 +96,8 @@ export function createRichTextOpsEngine(
   getBody: () => string,
   writeBody: (body: string) => void,
   getYaml: () => string,
-  persistFull: (full: string) => void
+  persistFull: (full: string) => void,
+  getSelection: () => OpRange | null
 ): TextOpsEngine {
   return {
     surface,
@@ -81,7 +109,8 @@ export function createRichTextOpsEngine(
       const { frontmatter, body } = splitFrontmatter(replacement)
       writeBody(body)
       persistFull(frontmatter + body)
-    }
+    },
+    getSelection
   }
 }
 
@@ -93,12 +122,14 @@ export function createCodeTextOpsEngine(
   surface: FindSurface,
   getText: () => string,
   setText: (text: string) => void,
-  editable: boolean
+  editable: boolean,
+  getSelection: () => OpRange | null
 ): TextOpsEngine {
   return {
     surface,
     editable,
     getText,
-    setText
+    setText,
+    getSelection
   }
 }

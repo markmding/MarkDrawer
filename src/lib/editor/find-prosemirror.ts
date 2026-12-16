@@ -227,11 +227,15 @@ export class ProseFindEngine implements FindEngine {
         activeFrom
       })
       .setMeta('addToHistory', false)
-    if (active && !active.code) {
+    // `reveal === false` is the background refresh (typing with the bar open):
+    // it must only repaint the highlights. Moving the selection here would put
+    // a range over the active hit, so the next keystroke replaced that text —
+    // the same rule `find-codemirror.ts` already follows.
+    if (reveal && active && !active.code) {
       transaction.setSelection(
         TextSelection.create(this.view.state.doc, active.from, active.to)
       )
-      if (reveal) transaction.scrollIntoView()
+      transaction.scrollIntoView()
     }
     this.view.dispatch(transaction)
 

@@ -22,14 +22,35 @@ export interface ShortcutDef {
 
 export const SHORTCUT_DEFS = [
   // 文件与编辑
-  { id: 'openDrawer', labelKey: 'menu.openDrawer', group: 'app', defaultCombo: 'Ctrl+O' },
+  { id: 'openFile', labelKey: 'menu.openFile', group: 'app', defaultCombo: 'Ctrl+O' },
+  { id: 'openDrawer', labelKey: 'menu.openDrawer', group: 'app', defaultCombo: 'Ctrl+Shift+O' },
   { id: 'newNote', labelKey: 'menu.newNote', group: 'app', defaultCombo: 'Ctrl+N' },
   { id: 'save', labelKey: 'menu.save', group: 'app', defaultCombo: 'Ctrl+S' },
   { id: 'export', labelKey: 'menu.export', group: 'app', defaultCombo: 'Ctrl+Shift+E' },
+  { id: 'print', labelKey: 'menu.print', group: 'app', defaultCombo: 'Ctrl+P' },
   { id: 'closeTab', labelKey: 'menu.closeTab', group: 'app', defaultCombo: 'Ctrl+W' },
   { id: 'undo', labelKey: 'menu.undo', group: 'app', defaultCombo: 'Ctrl+Z' },
   { id: 'redo', labelKey: 'menu.redo', group: 'app', defaultCombo: 'Ctrl+Shift+Z' },
   { id: 'selectAll', labelKey: 'menu.selectAll', group: 'app', defaultCombo: 'Ctrl+A' },
+  // 编辑菜单高频项：行操作与大小写。裸 Ctrl+K/L/U/D 会被 WebView2 吞掉或与
+  // 浏览器加速键冲突，统一用 Ctrl+Shift / Ctrl+Alt，移动行退到三键组合。
+  { id: 'deleteLine', labelKey: 'menu.deleteLine', group: 'app', defaultCombo: 'Ctrl+Shift+K' },
+  { id: 'moveLineUp', labelKey: 'menu.moveLineUp', group: 'app', defaultCombo: 'Ctrl+Alt+Shift+U' },
+  {
+    id: 'moveLineDown',
+    labelKey: 'menu.moveLineDown',
+    group: 'app',
+    defaultCombo: 'Ctrl+Alt+Shift+D'
+  },
+  { id: 'copyLine', labelKey: 'menu.copyLine', group: 'app', defaultCombo: 'Ctrl+Alt+D' },
+  { id: 'uppercase', labelKey: 'menu.uppercase', group: 'app', defaultCombo: 'Ctrl+Shift+U' },
+  { id: 'lowercase', labelKey: 'menu.lowercase', group: 'app', defaultCombo: 'Ctrl+Shift+L' },
+  {
+    id: 'insertDateTime',
+    labelKey: 'menu.insertDateTime',
+    group: 'app',
+    defaultCombo: 'Ctrl+Shift+D'
+  },
   // 查找/替换作用于当前文档；搜抽屉（按文件名与内容过滤侧边栏）属于文件级操作。
   // Ctrl+F 是 Chromium/WebView2 的页内查找加速键，应用层收不到；与格式类快捷键同样让到 Ctrl+Alt。
   { id: 'find', labelKey: 'menu.find', group: 'app', defaultCombo: 'Ctrl+Alt+F' },
